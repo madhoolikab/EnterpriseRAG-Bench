@@ -13,3 +13,5 @@ CLAUDE.md
 .claude/
 generation_cache/
 tmp_workspace/
+# Local Python environment
+.venv/
