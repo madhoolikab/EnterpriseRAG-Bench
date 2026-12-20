@@ -2,6 +2,10 @@
 
 These notes record how this copy of the repo is set up and what has been decided so far. Update them whenever a decision or a setup step changes, so that anyone starting a new session can read one file and continue.
 
+## Git workflow
+
+Every change goes to git through a new branch and a pull request against `main` on the fork `madhoolikab/EnterpriseRAG-Bench`. Nobody commits directly to `main`. The repo owner reviews and merges each pull request.
+
 ## Goal
 
 We are building an end to end RAG pipeline on this dataset. The pipeline ingests documents, splits them into chunks, creates embeddings with a Gemini embedding model, stores them in a vector database, and answers questions using the retrieved text. We test it on a small subset first, and we run it on the full corpus only after the pipeline works.
