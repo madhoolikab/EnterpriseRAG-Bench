@@ -1,4 +1,15 @@
-"""Shared file paths for the data generation flow."""
+"""Shared file paths for the data generation flow.
+
+``SOURCES_DIR`` and ``UUID_INDEX_PATH`` can be overridden with environment
+variables of the same names (or a ``.env`` file), so the same code can run on
+the POC dataset or on the full corpus.
+"""
+
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 AGENTS_MD_FILE = "agents.md"
 
@@ -9,7 +20,7 @@ COMPANY_OVERVIEW_PATH = f"{GENERATED_DATA_DIR}/company_overview.md"
 INITIATIVES_PATH = f"{GENERATED_DATA_DIR}/initiatives.md"
 EMPLOYEE_DIRECTORY_PATH = f"{GENERATED_DATA_DIR}/employee_directory.yaml"
 VISUAL_EMPLOYEE_DIRECTORY_PATH = f"{GENERATED_DATA_DIR}/visual_employee_directory.txt"
-SOURCES_DIR = f"{GENERATED_DATA_DIR}/sources"
+SOURCES_DIR = os.getenv("SOURCES_DIR", f"{GENERATED_DATA_DIR}/sources")
 SOURCE_TREE_PATH = f"{GENERATED_DATA_DIR}/source_tree.txt"
 
 PROJECTS_DIR = f"{GENERATION_CACHE_DIR}/projects"
@@ -19,7 +30,7 @@ DEBUG_DIR = f"{GENERATED_DATA_DIR}/debug"
 AGGREGATE_STATISTICS_PATH = f"{GENERATED_DATA_DIR}/aggregate_statistics.json"
 COMPLETENESS_DIR = f"{GENERATED_DATA_DIR}/completeness"
 VOLUME_DIR = f"{GENERATION_CACHE_DIR}/volume"
-UUID_INDEX_PATH = f"{GENERATED_DATA_DIR}/uuid_index.json"
+UUID_INDEX_PATH = os.getenv("UUID_INDEX_PATH", f"{GENERATED_DATA_DIR}/uuid_index.json")
 QUESTIONS_PATH = "questions.jsonl"
 EXTRA_QUESTIONS_PATH = "extra_questions.jsonl"
 

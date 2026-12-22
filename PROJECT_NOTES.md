@@ -79,9 +79,56 @@ The text of all documents comes to about 605 million tokens, counted with an Ope
 
 To submit to the leaderboard, email joachim@onyx.app. Open source systems must include a guide for reproducing the results, and closed source systems must provide a sandbox or URL for verification. The benchmark data should not be used for training.
 
+## Decisions made
+
+The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search and the top 5 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The Streamlit error analysis UI is built last.
+
 ## Next steps
 
-1. Make `SOURCES_DIR` and `UUID_INDEX_PATH` overridable through environment variables.
-2. Install `google-genai` and adapt the indexing script to use Gemini embeddings and the POC folder.
-3. Decide how to run Qdrant, either as a server on `localhost:6333` or inside the Python program.
-4. Run the 50 POC questions through the pipeline and score them with `src/scripts/answer_evaluation/metrics_based_eval.py`.
+The full plan, with phases, files and completion checks, is in `POC_PIPELINE_PLAN.md`. The code for Phases 1 to 4 is written. The remaining steps are to put the keys in `.env`, run the 3 question smoke test, review it, and then run all 50 questions. The Streamlit UI is built after that.
+
+## Running the POC pipeline
+
+Postgres with pgvector runs in Docker (`docker-compose.yml`), on port 5433 of this machine only. Port 5432 is used by the Homebrew Postgres 17, which does not have pgvector. Copy `.env.example` to `.env` and fill in the keys. The file `.env` is ignored by git.
+
+Start the database and create the table.
+
+```bash
+docker compose up -d
+```
+
+```bash
+python -m src.scripts.poc.setup_db
+```
+
+Smoke test with the answer documents of the first 3 questions plus 20 other documents, then run those 3 questions.
+
+```bash
+python -m src.scripts.poc.index_poc --for-questions 3 --extra-docs 20
+```
+
+```bash
+python -m src.scripts.poc.run_poc_eval --limit 3
+```
+
+Ask a single question and see the answer with the sources it used, listed as the source system and file name.
+
+```bash
+python -m src.scripts.poc.ask "your question"
+```
+
+Full POC run. The ingestion skips documents that are already stored, so it continues from the smoke test.
+
+```bash
+python -m src.scripts.poc.index_poc
+```
+
+```bash
+python -m src.scripts.poc.run_poc_eval
+```
+
+Each run writes a folder under `poc_runs/` with the answers, the ranked documents, the settings and the retrieval metrics. Answer correctness is scored afterwards with the repo's judge, using the command in the header of `src/scripts/poc/run_poc_eval.py`.
+
+## Tracing
+
+Braintrust tracing turns on when `BRAINTRUST_API_KEY` and `BRAINTRUST_PROJECT` are both set. Every question is one trace with steps for embedding the question, the search and the answer, and the trace holds the question, expected answer, retrieved documents and retrieval scores. Ingestion is traced only with document IDs and counts. The ingestion uses an untraced OpenAI client, so the text of the documents is not uploaded to Braintrust.

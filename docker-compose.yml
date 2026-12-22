@@ -1,0 +1,18 @@
+# Postgres with the pgvector extension, for the POC pipeline.
+# Start it with: docker compose up -d
+# It listens on port 5433 of this machine only, so it does not clash with a local Postgres on 5432.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: enterprise-rag-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: enterprise_rag
+      POSTGRES_DB: enterprise_rag
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - enterprise_rag_pgdata:/var/lib/postgresql/data
+
+volumes:
+  enterprise_rag_pgdata:

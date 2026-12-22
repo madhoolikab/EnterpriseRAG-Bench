@@ -109,7 +109,7 @@ def select_questions(
     # Make sure every source in the corpus has at least one answer document.
     all_sources = {source_of(p) for p in uuid_index.values()}
     for _ in range(100):
-        covered = Counter()
+        covered: Counter[str] = Counter()
         for q in selected:
             covered.update(answer_sources(q, uuid_index))
         missing = sorted(all_sources - set(covered))
@@ -131,7 +131,7 @@ def select_questions(
         for old in selected:
             if old["question_type"] != new_q["question_type"]:
                 continue
-            rest = Counter()
+            rest: Counter[str] = Counter()
             for q in selected:
                 if q is not old:
                     rest.update(answer_sources(q, uuid_index))
@@ -139,7 +139,9 @@ def select_questions(
             if all_sources.issubset(set(rest) | set(missing[1:])):
                 swappable.append(old)
         if not swappable:
-            swappable = [q for q in selected if q["question_type"] == new_q["question_type"]]
+            swappable = [
+                q for q in selected if q["question_type"] == new_q["question_type"]
+            ]
         selected.remove(rng.choice(swappable))
         selected.append(new_q)
     else:
@@ -177,10 +179,17 @@ def main() -> None:
     parser.add_argument("--num-unanswerable", type=int, default=4)
     parser.add_argument("--num-noise", type=int, default=5000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--force", action="store_true", help="Replace existing POC data")
+    parser.add_argument(
+        "--force", action="store_true", help="Replace existing POC data"
+    )
     args = parser.parse_args()
 
-    outputs = [POC_SOURCES_DIR, POC_UUID_INDEX_PATH, POC_MANIFEST_PATH, POC_QUESTIONS_PATH]
+    outputs = [
+        POC_SOURCES_DIR,
+        POC_UUID_INDEX_PATH,
+        POC_MANIFEST_PATH,
+        POC_QUESTIONS_PATH,
+    ]
     existing = [p for p in outputs if os.path.exists(p)]
     if existing and not args.force:
         raise SystemExit(
@@ -255,20 +264,24 @@ def main() -> None:
     print(f"    answer: {len(answer_ids)}, noise: {len(noise_ids)}")
     print("  Questions by type:", dict(Counter(q["question_type"] for q in selected)))
     print("  Documents by source:")
-    counts = Counter()
-    answer_counts = Counter()
+    counts: Counter[str] = Counter()
+    answer_counts: Counter[str] = Counter()
     for m in manifest:
         counts[m["source"]] += 1
         answer_counts[m["source"]] += m["role"] == "answer"
     for source in sorted(counts):
-        print(f"    {source:14s} total={counts[source]:5d}  answer={answer_counts[source]}")
+        print(
+            f"    {source:14s} total={counts[source]:5d}  answer={answer_counts[source]}"
+        )
     size = sum(
         os.path.getsize(os.path.join(POC_SOURCES_DIR, m["path"])) for m in manifest
     )
     print(f"  Size on disk: {size / 1e6:.1f} MB")
 
 
-def verify(selected: list[dict], poc_index: dict[str, str], full_index: dict[str, str]) -> None:
+def verify(
+    selected: list[dict], poc_index: dict[str, str], full_index: dict[str, str]
+) -> None:
     """Fail loudly if the POC does not contain what the questions need."""
     for q in selected:
         for d in q["expected_doc_ids"]:

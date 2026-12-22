@@ -8,6 +8,11 @@ pyyaml
 python-dotenv
 pyarrow
 
+# POC pipeline: Postgres with pgvector
+psycopg[binary]
+pgvector
+numpy
+
 # Optional: for LLM tracing (set BRAINTRUST_API_KEY and BRAINTRUST_PROJECT)
 braintrust
 
