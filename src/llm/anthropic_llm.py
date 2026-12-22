@@ -167,7 +167,6 @@ class AnthropicLLM(LLMInterface):
                 "type": "enabled",
                 "budget_tokens": budget_tokens_map[self.reasoning_level],
             }
-            kwargs["temperature"] = 1  # Required for extended thinking
 
         tool_calls: list[ToolCall] = []
         current_tool: dict[str, Any] | None = None

@@ -1,0 +1,78 @@
+{
+  "overall": {
+    "questions": 10,
+    "questions_with_expected_documents": 10,
+    "mean_recall": 0.7,
+    "hit_rate": 0.7,
+    "mean_reciprocal_rank": 0.625,
+    "unanswerable_questions": 0,
+    "abstain_rate": null
+  },
+  "by_question_type": {
+    "basic": {
+      "questions": 10,
+      "questions_with_expected_documents": 10,
+      "mean_recall": 0.7,
+      "hit_rate": 0.7,
+      "mean_reciprocal_rank": 0.625,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    }
+  },
+  "by_expected_source": {
+    "confluence": {
+      "questions": 1,
+      "questions_with_expected_documents": 1,
+      "mean_recall": 1.0,
+      "hit_rate": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    },
+    "gmail": {
+      "questions": 3,
+      "questions_with_expected_documents": 3,
+      "mean_recall": 0.3333333333333333,
+      "hit_rate": 0.3333333333333333,
+      "mean_reciprocal_rank": 0.3333333333333333,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    },
+    "google_drive": {
+      "questions": 2,
+      "questions_with_expected_documents": 2,
+      "mean_recall": 0.5,
+      "hit_rate": 0.5,
+      "mean_reciprocal_rank": 0.125,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    },
+    "jira": {
+      "questions": 2,
+      "questions_with_expected_documents": 2,
+      "mean_recall": 1.0,
+      "hit_rate": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    },
+    "linear": {
+      "questions": 1,
+      "questions_with_expected_documents": 1,
+      "mean_recall": 1.0,
+      "hit_rate": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    },
+    "slack": {
+      "questions": 1,
+      "questions_with_expected_documents": 1,
+      "mean_recall": 1.0,
+      "hit_rate": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_questions": 0,
+      "abstain_rate": null
+    }
+  }
+}

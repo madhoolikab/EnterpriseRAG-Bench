@@ -1,0 +1,15 @@
+{
+  "run_id": "20261220-200537-smoke",
+  "created_at": "2026-12-20T20:05:49",
+  "questions_file": "questions_poc.jsonl",
+  "num_questions": 3,
+  "table": "docs_openai3large_1536_whole",
+  "embedding_model": "text-embedding-3-large",
+  "dimensions": 1536,
+  "generation_model": "gpt-5.4",
+  "top_k": 5,
+  "search": "exact cosine similarity",
+  "system_prompt": "You answer questions using only the documents provided below. Do not use any other knowledge. If the documents do not contain the answer, reply that the answer is not in the provided documents. Do not guess. If the documents contain only part of the answer, give that part and say which part is missing. Name the document title that supports each part of your answer.",
+  "tracing": true,
+  "braintrust_project": "enterprise-rag-poc"
+}

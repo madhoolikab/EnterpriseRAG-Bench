@@ -8,7 +8,7 @@ Every change goes to git through a new branch and a pull request against `main` 
 
 ## Goal
 
-We are building an end to end RAG pipeline on this dataset. The pipeline ingests documents, splits them into chunks, creates embeddings with a Gemini embedding model, stores them in a vector database, and answers questions using the retrieved text. We test it on a small subset first, and we run it on the full corpus only after the pipeline works.
+We are building an end to end RAG pipeline on this dataset. The pipeline embeds whole documents with OpenAI `text-embedding-3-large` (1,536 numbers), stores them in Postgres with pgvector, retrieves the top 5 documents by exact cosine similarity, and answers questions with an OpenAI chat model (`gpt-5.4`) from only those documents. The answers are scored with the repo's Anthropic judge, and every question is traced in Braintrust. We test it on the POC subset first, and we run it on the full corpus only after the pipeline works. The full plan is in `POC_PIPELINE_PLAN.md`.
 
 ## Python environment
 
@@ -30,7 +30,7 @@ python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-The folder `.venv/` is listed in `.gitignore`, so it is not pushed to git. The Gemini package (`google-genai`) is not installed yet.
+The folder `.venv/` is listed in `.gitignore`, so it is not pushed to git. The Gemini package (`google-genai`) is not installed, because the POC uses OpenAI embeddings.
 
 ## Where the data is
 
@@ -65,7 +65,7 @@ python -m src.scripts.poc.build_poc_dataset --force
 
 A POC run must read `sources_poc/` and `uuid_index_poc.json`. It must never write to `generated_data/uuid_index.json`. The helper in `src/utils/document_index.py` rebuilds the index file whenever an ID is missing, and if it is pointed at the POC folder it would replace the full index with a much smaller one.
 
-The folder paths are fixed in `src/paths.py` as `SOURCES_DIR` and `UUID_INDEX_PATH`. The plan is to let environment variables override them, so that a POC run sets both and a full run sets neither. This change has not been made yet.
+The folder paths are set in `src/paths.py` as `SOURCES_DIR` and `UUID_INDEX_PATH`. Both can be overridden by environment variables of the same names, so a POC run sets both in `.env` and a full run sets neither.
 
 ## Existing scripts
 
@@ -83,9 +83,22 @@ To submit to the leaderboard, email joachim@onyx.app. Open source systems must i
 
 The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search and the top 5 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The Streamlit error analysis UI is built last.
 
+## Current status
+
+Phases 1 to 5 of `POC_PIPELINE_PLAN.md` are done in code. Postgres runs in Docker and holds all 5,075 POC documents in the table `docs_openai3large_1536_whole`. Three smoke runs with 3 questions each (Dec 20) all had a retrieval recall of 1.0.
+
+The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. Retrieval recall and hit rate were 0.70 and the mean reciprocal rank was 0.625, so 3 of the 10 questions missed their expected document. The judge gave 70% correctness and 61% completeness, with 4.3 extra invalid documents per question. The run folders in `poc_runs/` are committed on purpose, so the results can be compared later.
+
+The judge needed one small fix in `src/llm/anthropic_llm.py`: it no longer forces `temperature = 1` when extended thinking is on.
+
+The Streamlit error analysis UI (Phase 6) is not started.
+
 ## Next steps
 
-The full plan, with phases, files and completion checks, is in `POC_PIPELINE_PLAN.md`. The code for Phases 1 to 4 is written. The remaining steps are to put the keys in `.env`, run the 3 question smoke test, review it, and then run all 50 questions. The Streamlit UI is built after that.
+1. Look at why 3 of the 10 questions missed their expected document.
+2. Run all 50 questions with `run_poc_eval`, then score them with the judge.
+3. Build the Streamlit UI on a new branch.
+4. Confirm the open items in the plan, which are the generation model name and the local run folder as the first data source for the UI.
 
 ## Running the POC pipeline
 

@@ -1,0 +1,126 @@
+{
+  "updated_question_file": "poc_runs/20261222-111403-ten/questions_updated.jsonl",
+  "aggregate_stats": {
+    "total_questions": 10,
+    "completed_questions": 10,
+    "skipped_rows": 0,
+    "num_corrected_questions": 0,
+    "average_correctness_pct": 70.0,
+    "average_completeness_pct": 61.0,
+    "combined_correctness_completeness_score": 61.0,
+    "average_recall_pct": 70.0,
+    "average_invalid_extra_docs": 4.3
+  },
+  "question_type_stats": {
+    "basic": {
+      "count": 10,
+      "average_correctness_pct": 70.0,
+      "average_completeness_pct": 61.0,
+      "combined_correctness_completeness_score": 61.0,
+      "average_recall_pct": 70.0,
+      "average_invalid_extra_docs": 4.3
+    }
+  },
+  "questions": [
+    {
+      "question_id": "qst_0007",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer matches the gold answer exactly in all key details: baseline score of 2.7, optimized build score of 1.9, and a decrease of 0.8 rubric points in the first comparison run.",
+      "completeness_pct": 100.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0008",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": false,
+      "correctness_reasoning": "The candidate answer does not mention the 10-minute time-to-recover threshold from the gold answer, instead citing a 30-second state verification target and claiming the specific threshold is not found in the documents.",
+      "completeness_pct": 0.0,
+      "document_recall_pct": 0.0,
+      "invalid_extra_docs": 5
+    },
+    {
+      "question_id": "qst_0009",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer covers all key components of the gold answer: 12-month prepay commitment, ~40% discount off list, $50,000 onboarding/migration credit tied to milestones, optional seat/license fee, and 99.9% latency SLO for US hosted instances, with no conflicting information.",
+      "completeness_pct": 100.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0023",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer correctly identifies all the required review roles (Applied ML, Runtime, Platform/Console, SRE/Release, Security/RBAC) matching the gold answer, though it omits the specific names of reviewers, which were not explicitly required by the query asking only about 'review roles'.",
+      "completeness_pct": 80.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0024",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer matches the gold answer exactly, stating the same 30-day default expiry and manager approval requirement for extensions.",
+      "completeness_pct": 100.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0027",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": false,
+      "correctness_reasoning": "The candidate answer claims the documents do not contain the specified timing agreement between Redwood and Acme, conflicting with the gold answer which states Redwood agreed to a 4-hour initial incident summary for Severity 1 incidents.",
+      "completeness_pct": 0.0,
+      "document_recall_pct": 0.0,
+      "invalid_extra_docs": 5
+    },
+    {
+      "question_id": "qst_0029",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer correctly identifies the Okta Conditional Access policy change, device trust enforcement on the non-interactive service account group, token revocation, and the 400 invalid_grant error, aligning with the gold answer despite omitting the specific policy ID and group path.",
+      "completeness_pct": 80.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0036",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer contains all required telemetry events, the trace_id and frame_offset requirements, and the correct alert threshold (soft_fail_rate > 0.5% over 5 minutes) matching the gold answer exactly.",
+      "completeness_pct": 100.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0056",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": true,
+      "correctness_reasoning": "The candidate answer correctly identifies the MTU change on lb-us-east-1 that lowered the MTU to 1400 as the suspected contributing factor, matching the core details of the gold answer.",
+      "completeness_pct": 50.0,
+      "document_recall_pct": 100.0,
+      "invalid_extra_docs": 4
+    },
+    {
+      "question_id": "qst_0058",
+      "corrected": false,
+      "question_type": "basic",
+      "answer_correct": false,
+      "correctness_reasoning": "The candidate answer does not provide the peak burst capacity information (4 million evaluations per minute) found in the gold answer, instead claiming the information is not available.",
+      "completeness_pct": 0.0,
+      "document_recall_pct": 0.0,
+      "invalid_extra_docs": 5
+    }
+  ]
+}
