@@ -93,7 +93,7 @@ Run Phases 2 to 4 with `--limit 3` before the full run. Check by hand that the s
 
 ## Phase 6. Error analysis UI, built last
 
-Add `src/scripts/poc/app.py`, a local FastAPI server, and `src/scripts/poc/app_static/index.html`, the page it serves. The server reads the run folders in `poc_runs/` and does not use Braintrust. Start it with `python -m src.scripts.poc.app` and open `http://127.0.0.1:8000`.
+Add `src/scripts/poc/app.py`, a local FastAPI server, and `src/scripts/poc/app_static/index.html`, the page it serves. The server reads the run folders in `poc_runs/` and does not use Braintrust. Start it with `.venv/bin/python -m src.scripts.poc.app` and open `http://127.0.0.1:8000`.
 
 - A run selector, and a list of questions on the left with a hit or miss mark. The arrow keys (or j and k) move between questions, and a filter shows all questions, only misses or only hits.
 - A detail view for each question showing the full question, the RAG answer, the expected answer (collapsed), the expected documents, and the retrieved documents in order with similarity. The expected document is highlighted, and a tag marks the documents the answer cited. "Show text" shows the text of a document, read from `generated_data/sources_poc/`.

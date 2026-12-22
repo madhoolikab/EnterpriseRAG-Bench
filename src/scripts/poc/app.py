@@ -5,7 +5,7 @@ shows one question at a time with its answer, expected documents and the
 retrieved documents. Notes are saved per run in ``notes.json`` in the run folder.
 
 Usage:
-    python -m src.scripts.poc.app [OPTIONS]
+    .venv/bin/python -m src.scripts.poc.app [OPTIONS]
 
 Args:
     --run   Run id to open first (default: the newest run)

@@ -147,10 +147,10 @@ Each run writes a folder under `poc_runs/` with the answers, the ranked document
 The UI shows one question at a time from a run folder. It needs no Braintrust account. Showing the similarity of an expected document that was not retrieved needs the Postgres container and `OPENAI_API_KEY`.
 
 ```bash
-python -m src.scripts.poc.app
+.venv/bin/python -m src.scripts.poc.app
 ```
 
-Open `http://127.0.0.1:8000`. Use the up and down arrow keys, or j and k, to move between questions, and Esc to leave the notes box. Notes are saved to `notes.json` in the run folder. Add `--run <run id>` to open a specific run, and `--port` to change the port.
+Use the project's `.venv` as shown, because the system `python` on this machine is version 3.9 and does not have the packages. Open `http://127.0.0.1:8000`. Use the up and down arrow keys, or j and k, to move between questions, and Esc to leave the notes box. Notes are saved to `notes.json` in the run folder. Add `--run <run id>` to open a specific run, and `--port` to change the port.
 
 ## Tracing
 
