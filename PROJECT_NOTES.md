@@ -87,7 +87,7 @@ The vector database is Postgres with pgvector, using 1,536 number embeddings, ex
 
 Phases 1 to 5 of `POC_PIPELINE_PLAN.md` are done in code. Postgres runs in Docker and holds all 5,075 POC documents in the table `docs_openai3large_1536_whole`. Three smoke runs with 3 questions each (Dec 20) all had a retrieval recall of 1.0.
 
-The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. Retrieval recall and hit rate were 0.70 and the mean reciprocal rank was 0.625, so 3 of the 10 questions missed their expected document. The judge gave 70% correctness and 61% completeness, with 4.3 extra invalid documents per question. The run folders in `poc_runs/` are committed on purpose, so the results can be compared later.
+The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. Retrieval recall and hit rate were 0.70 and the mean reciprocal rank was 0.625, so 3 of the 10 questions missed their expected document. The judge gave 70% correctness and 61% completeness, with 4.3 extra invalid documents per question. The run folders in `poc_runs/` stay on this machine and are ignored by git.
 
 The judge needed one small fix in `src/llm/anthropic_llm.py`: it no longer forces `temperature = 1` when extended thinking is on.
 
