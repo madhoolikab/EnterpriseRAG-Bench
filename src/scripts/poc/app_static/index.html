@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POC error analysis</title>
+<style>
+:root {
+  --bg: #ffffff; --panel: #f6f6f4; --text: #1f1f1d; --muted: #6b6b66; --border: #e2e2dd;
+  --sel: #e8e8e3; --hover: #efefea;
+  --ok-bg: #e6f3ea; --ok-border: #5aa876; --ok-text: #1e5c36;
+  --bad-bg: #fbeaea; --bad-border: #d97a7a; --bad-text: #8a2323;
+  --info-bg: #e5eefb; --info-text: #1d4a8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a; --panel: #232322; --text: #ececea; --muted: #a0a09a; --border: #3a3a37;
+    --sel: #333330; --hover: #2b2b29;
+    --ok-bg: #1d3326; --ok-border: #3f8a5c; --ok-text: #a8e0bd;
+    --bad-bg: #3a2020; --bad-border: #a85555; --bad-text: #f0b4b4;
+    --info-bg: #1f2d47; --info-text: #a9c8f5;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+header .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+select, textarea, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+select { padding: 3px 6px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+#list { overflow-y: auto; border-right: 1px solid var(--border); }
+.row { padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.row:hover { background: var(--hover); }
+.row.sel { background: var(--sel); }
+.row .top { display: flex; align-items: center; gap: 8px; }
+.row .id { font-weight: 600; }
+.row .type { color: var(--muted); font-size: 12px; }
+.row .snip { color: var(--muted); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info-text); display: inline-block; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
+.pill.hit { background: var(--ok-bg); color: var(--ok-text); }
+.pill.miss { background: var(--bad-bg); color: var(--bad-text); }
+.pill.na { background: var(--sel); color: var(--muted); }
+.pill.cited { background: var(--info-bg); color: var(--info-text); }
+.spacer { margin-left: auto; }
+#right { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#detail { flex: 1; overflow-y: auto; padding: 14px 18px; }
+#notes { flex: none; border-top: 1px solid var(--border); background: var(--panel); padding: 8px 18px 10px; }
+#notes .bar { display: flex; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+#notes textarea { width: 100%; height: 84px; padding: 8px; resize: vertical; }
+.label { font-size: 12px; color: var(--muted); margin: 16px 0 6px; }
+.label:first-child { margin-top: 0; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+.card.gt { border: 2px solid var(--ok-border); background: var(--ok-bg); }
+.card.gone { border: 2px dashed var(--bad-border); background: var(--bad-bg); }
+.card .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card .title { font-weight: 600; overflow-wrap: anywhere; }
+.card .src { color: var(--muted); font-size: 12px; }
+.card .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.rk { width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--sel); font-size: 12px; font-weight: 600; flex: none; }
+.sim { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+button.small { font-size: 12px; padding: 1px 8px; cursor: pointer; }
+button.small:hover { background: var(--hover); }
+pre.doc { margin: 8px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.empty { padding: 24px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <strong>Error analysis</strong>
+  <label>Run <select id="run"></select></label>
+  <label>Show <select id="filter">
+    <option value="all">All questions</option>
+    <option value="miss">Misses only</option>
+    <option value="hit">Hits only</option>
+  </select></label>
+  <span id="count" class="hint" style="margin-left:0"></span>
+  <span class="hint">↑ ↓ or j k to move, Esc to leave the notes box</span>
+</header>
+<main>
+  <div id="list"></div>
+  <div id="right">
+    <div id="detail"><div class="empty">Select a question.</div></div>
+    <div id="notes">
+      <div class="bar"><span>Notes for this question</span><span id="saved" class="spacer"></span></div>
+      <textarea id="note" placeholder="Write what you see in this question"></textarea>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { runs: [], run: null, questions: [], current: null, openDocs: {}, saveTimer: null, detailToken: 0 };
+
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) node.append(kid);
+  return node;
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+const base = () => `/api/runs/${encodeURIComponent(state.run)}`;
+
+function pill(q) {
+  if (!q.has_expected) return el('span', { class: 'pill na', text: 'no expected doc' });
+  if (q.hit) return el('span', { class: 'pill hit', text: 'rank ' + q.first_expected_rank });
+  return el('span', { class: 'pill miss', text: 'miss' });
+}
+
+function visibleQuestions() {
+  const f = $('filter').value;
+  return state.questions.filter((q) => f === 'all' || (f === 'hit' && q.hit === true) || (f === 'miss' && q.hit === false));
+}
+
+function renderList() {
+  const list = $('list');
+  list.replaceChildren();
+  const shown = visibleQuestions();
+  $('count').textContent = `${shown.length} of ${state.questions.length}`;
+  if (!shown.length) list.append(el('div', { class: 'empty', text: 'No questions match this filter.' }));
+  for (const q of shown) {
+    const row = el('div', { class: 'row' + (q.question_id === state.current ? ' sel' : ''), 'data-id': q.question_id, onclick: () => select(q.question_id) },
+      el('div', { class: 'top' },
+        el('span', { class: 'id', text: q.question_id }),
+        el('span', { class: 'type', text: q.question_type || '' }),
+        q.has_note ? el('span', { class: 'dot', title: 'Has a note' }) : null,
+        el('span', { class: 'spacer' }, pill(q))),
+      el('div', { class: 'snip', text: q.question }));
+    list.append(row);
+  }
+}
+
+async function loadRun(runId) {
+  state.run = runId;
+  state.questions = await api(`${base()}/questions`);
+  state.current = null;
+  renderList();
+  const wanted = location.hash.split('/')[1];
+  const shown = visibleQuestions();
+  const first = shown.find((q) => q.question_id === wanted) || shown[0];
+  if (first) await select(first.question_id); else renderEmpty();
+}
+
+function renderEmpty() {
+  $('detail').replaceChildren(el('div', { class: 'empty', text: 'Select a question.' }));
+  $('note').value = '';
+}
+
+async function flushSave() {
+  if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null; await saveNote(); }
+}
+
+async function select(id) {
+  await flushSave();
+  state.current = id;
+  history.replaceState(null, '', `#${encodeURIComponent(state.run)}/${encodeURIComponent(id)}`);
+  document.querySelectorAll('.row').forEach((r) => {
+    r.classList.toggle('sel', r.dataset.id === id);
+    if (r.dataset.id === id) r.scrollIntoView({ block: 'nearest' });
+  });
+  const token = ++state.detailToken;
+  let d;
+  try { d = await api(`${base()}/questions/${encodeURIComponent(id)}`); }
+  catch (e) { $('detail').replaceChildren(el('div', { class: 'empty', text: 'Could not load this question: ' + e.message })); return; }
+  if (token !== state.detailToken) return;
+  renderDetail(d);
+}
+
+function docCard(d, opts) {
+  const key = `${state.run}/${state.current}/${d.doc_id}`;
+  const card = el('div', { class: 'card' + (d.is_expected ? ' gt' : '') });
+  const head = el('div', { class: 'head' },
+    el('span', { class: 'rk', text: String(d.rank) }),
+    el('span', { class: 'title', text: d.title || '(no title)' }),
+    el('span', { class: 'src', text: '· ' + (d.source || '') }),
+    el('span', { class: 'spacer' }),
+    d.is_expected ? el('span', { class: 'pill hit', text: 'expected' }) : null,
+    d.is_cited ? el('span', { class: 'pill cited', text: 'cited in answer' }) : null,
+    el('span', { class: 'sim', text: 'similarity ' + (d.similarity != null ? d.similarity.toFixed(3) : 'n/a') }));
+  card.append(head, el('div', { class: 'path', text: d.path || '' }));
+  const holder = el('div');
+  const btn = el('button', { class: 'small', text: 'Show text', style: 'margin-top:6px' });
+  btn.addEventListener('click', async () => {
+    if (holder.childNodes.length) { holder.replaceChildren(); btn.textContent = 'Show text'; return; }
+    btn.textContent = 'Loading…';
+    try {
+      const doc = await api(`${base()}/questions/${encodeURIComponent(state.current)}/documents/${encodeURIComponent(d.doc_id)}`);
+      holder.replaceChildren(el('pre', { class: 'doc', text: doc.text + (doc.truncated ? '\n\n[Shortened for display]' : '') }));
+      btn.textContent = 'Hide text';
+    } catch (e) { holder.replaceChildren(el('div', { class: 'src', text: 'Could not load the text: ' + e.message })); btn.textContent = 'Show text'; }
+  });
+  card.append(btn, holder);
+  return card;
+}
+
+function renderDetail(d) {
+  const root = el('div');
+  root.append(el('div', { class: 'label', text: `Question · ${d.question_id} · ${d.question_type || ''}` }), el('div', { class: 'text', text: d.question }));
+  root.append(el('div', { class: 'label', text: 'RAG answer' }), el('div', { class: 'text', text: d.answer || '(empty)' }));
+  if (d.gold_answer) {
+    root.append(el('details', { style: 'margin-top:10px' }, el('summary', { text: 'Expected answer' }), el('div', { class: 'text', style: 'margin-top:6px', text: d.gold_answer })));
+  }
+
+  root.append(el('div', { class: 'label', text: 'Expected documents' }));
+  if (!d.expected.length) {
+    const abst = d.abstained === true ? 'The model said the answer is not available.' : d.abstained === false ? 'The model gave an answer instead of abstaining.' : '';
+    root.append(el('div', { class: 'card' }, el('div', { class: 'title', text: 'This question has no expected document.' }), el('div', { class: 'src', text: abst })));
+  }
+  for (const e of d.expected) {
+    const box = el('div', { class: 'card ' + (e.retrieved_rank ? 'gt' : 'gone') });
+    box.append(el('div', { class: 'head' },
+      el('span', { class: 'title', text: e.title || e.doc_id }),
+      el('span', { class: 'src', text: '· ' + (e.source || '') }),
+      el('span', { class: 'spacer' }),
+      e.retrieved_rank ? el('span', { class: 'pill hit', text: 'retrieved at rank ' + e.retrieved_rank }) : el('span', { class: 'pill miss', text: 'not in the top ' + d.retrieved.length })));
+    if (e.path) box.append(el('div', { class: 'path', text: e.path }));
+    if (!e.retrieved_rank) {
+      const info = el('div', { class: 'src', style: 'margin-top:4px', text: e.in_table ? 'Computing similarity to the question…' : 'This document is not in the table.' });
+      box.append(info);
+      if (e.in_table) fillSimilarity(info, e.doc_id, d.question_id);
+    }
+    root.append(box);
+  }
+
+  root.append(el('div', { class: 'label', text: 'Retrieved documents, by similarity' }));
+  for (const r of d.retrieved) root.append(docCard(r));
+
+  $('detail').replaceChildren(root);
+  $('detail').scrollTop = 0;
+  $('note').value = d.note || '';
+  $('saved').textContent = '';
+}
+
+async function fillSimilarity(node, docId, questionId) {
+  try {
+    const results = await api(`${base()}/questions/${encodeURIComponent(questionId)}/expected-similarity`);
+    if (state.current !== questionId) return;
+    const r = results.find((x) => x.doc_id === docId);
+    if (!r) node.textContent = 'Similarity could not be computed for this document.';
+    else node.textContent = `Similarity to the question: ${r.similarity.toFixed(3)}. It would be rank ${r.rank} of ${r.total.toLocaleString()} documents.`;
+  } catch (e) { node.textContent = e.message; }
+}
+
+async function saveNote() {
+  const id = state.current, run = state.run, text = $('note').value;
+  if (!id) return;
+  $('saved').textContent = 'Saving…';
+  try {
+    await api(`/api/runs/${encodeURIComponent(run)}/questions/${encodeURIComponent(id)}/note`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    const q = state.questions.find((x) => x.question_id === id);
+    if (q && run === state.run) { q.has_note = text.trim().length > 0; renderList(); }
+    $('saved').textContent = 'Saved';
+  } catch (e) { $('saved').textContent = "Couldn't save: " + e.message; }
+}
+
+$('note').addEventListener('input', () => {
+  $('saved').textContent = 'Unsaved changes';
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => { state.saveTimer = null; saveNote(); }, 800);
+});
+$('note').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('note').blur(); });
+
+document.addEventListener('keydown', (e) => {
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const down = e.key === 'ArrowDown' || e.key === 'j', up = e.key === 'ArrowUp' || e.key === 'k';
+  if (!down && !up) return;
+  e.preventDefault();
+  const shown = visibleQuestions();
+  const i = shown.findIndex((q) => q.question_id === state.current);
+  const next = shown[down ? Math.min(i + 1, shown.length - 1) : Math.max(i - 1, 0)];
+  if (next && next.question_id !== state.current) select(next.question_id);
+});
+
+$('run').addEventListener('change', async () => { await flushSave(); loadRun($('run').value); });
+$('filter').addEventListener('change', () => {
+  renderList();
+  const shown = visibleQuestions();
+  if (shown.length && !shown.some((q) => q.question_id === state.current)) select(shown[0].question_id);
+});
+window.addEventListener('beforeunload', () => {
+  if (state.saveTimer && state.current) {
+    fetch(`/api/runs/${encodeURIComponent(state.run)}/questions/${encodeURIComponent(state.current)}/note`, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('note').value }) });
+  }
+});
+
+(async function init() {
+  try {
+    const [runs, config] = await Promise.all([api('/api/runs'), api('/api/config')]);
+    state.runs = runs;
+    if (!runs.length) { $('detail').replaceChildren(el('div', { class: 'empty', text: 'No runs found in poc_runs/.' })); return; }
+    for (const r of runs) {
+      const label = `${r.run_id}${r.num_questions != null ? ` · ${r.num_questions} questions` : ''}`;
+      $('run').append(el('option', { value: r.run_id, text: label }));
+    }
+    const fromHash = decodeURIComponent(location.hash.slice(1).split('/')[0] || '');
+    const start = [fromHash, config.default_run].find((id) => id && runs.some((r) => r.run_id === id)) || runs[0].run_id;
+    $('run').value = start;
+    await loadRun(start);
+  } catch (e) { $('detail').replaceChildren(el('div', { class: 'empty', text: 'Could not load runs: ' + e.message })); }
+})();
+</script>
+</body>
+</html>

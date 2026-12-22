@@ -16,6 +16,10 @@ numpy
 # Optional: for LLM tracing (set BRAINTRUST_API_KEY and BRAINTRUST_PROJECT)
 braintrust
 
+# Local error analysis UI for POC runs
+fastapi
+uvicorn
+
 # Dev tools
 black
 mypy

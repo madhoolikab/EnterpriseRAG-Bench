@@ -81,7 +81,7 @@ To submit to the leaderboard, email joachim@onyx.app. Open source systems must i
 
 ## Decisions made
 
-The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search and the top 5 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The Streamlit error analysis UI is built last.
+The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search and the top 5 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The error analysis UI is a local FastAPI server with one HTML page.
 
 ## Current status
 
@@ -91,14 +91,14 @@ The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. R
 
 The judge needed one small fix in `src/llm/anthropic_llm.py`: it no longer forces `temperature = 1` when extended thinking is on.
 
-The Streamlit error analysis UI (Phase 6) is not started.
+The error analysis UI (Phase 6) is built. It reads the run folders in `poc_runs/`, shows each question with its answer, expected documents and retrieved documents, and saves notes per run. It does not show judge results yet.
 
 ## Next steps
 
 1. Look at why 3 of the 10 questions missed their expected document.
 2. Run all 50 questions with `run_poc_eval`, then score them with the judge.
-3. Build the Streamlit UI on a new branch.
-4. Confirm the open items in the plan, which are the generation model name and the local run folder as the first data source for the UI.
+3. Add the judge results to the UI, and consider logging the similarity of missed expected documents during the run.
+4. Confirm the open item in the plan, which is the generation model name.
 
 ## Running the POC pipeline
 
@@ -141,6 +141,16 @@ python -m src.scripts.poc.run_poc_eval
 ```
 
 Each run writes a folder under `poc_runs/` with the answers, the ranked documents, the settings and the retrieval metrics. Answer correctness is scored afterwards with the repo's judge, using the command in the header of `src/scripts/poc/run_poc_eval.py`.
+
+## Error analysis UI
+
+The UI shows one question at a time from a run folder. It needs no Braintrust account. Showing the similarity of an expected document that was not retrieved needs the Postgres container and `OPENAI_API_KEY`.
+
+```bash
+python -m src.scripts.poc.app
+```
+
+Open `http://127.0.0.1:8000`. Use the up and down arrow keys, or j and k, to move between questions, and Esc to leave the notes box. Notes are saved to `notes.json` in the run folder. Add `--run <run id>` to open a specific run, and `--port` to change the port.
 
 ## Tracing
 
