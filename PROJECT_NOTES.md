@@ -150,7 +150,7 @@ The UI shows one question at a time from a run folder. It needs no Braintrust ac
 .venv/bin/python -m src.scripts.poc.app
 ```
 
-Use the project's `.venv` as shown, because the system `python` on this machine is version 3.9 and does not have the packages. Open `http://127.0.0.1:8000`. Use the up and down arrow keys, or j and k, to move between questions, and Esc to leave the notes box. Notes are saved to `notes.json` in the run folder. Add `--run <run id>` to open a specific run, and `--port` to change the port.
+Use the project's `.venv` as shown, because the system `python` on this machine is version 3.9 and does not have the packages. Open `http://127.0.0.1:8000`. Use the up and down arrow keys, or j and k, to move between questions, and Esc to leave the notes box. The button in the top right switches between light and dark mode. The page starts in your system's mode and remembers your choice. Notes are saved to `notes.json` in the run folder. Add `--run <run id>` to open a specific run, and `--port` to change the port.
 
 ## Tracing
 
