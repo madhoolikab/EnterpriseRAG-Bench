@@ -256,15 +256,17 @@ def get_document(run_id: str, question_id: str, doc_id: str) -> dict:
     if not full.startswith(root + os.sep) or not os.path.isfile(full):
         raise HTTPException(404, "Document file not found")
 
-    from src.scripts.poc.index_poc import read_document
+    from src.scripts.poc.index_poc import embedding_text, read_document
 
     doc = read_document(root, os.path.relpath(full, root))
-    text = f"{doc['title']}\n\n{doc['content']}"
+    # Exactly the text that was embedded (title, blank line, content, cut at the token limit).
+    text, tokens, was_cut = embedding_text(doc)
     return {
         "doc_id": doc_id,
         "title": doc["title"],
-        "text": text[:MAX_DOCUMENT_CHARS],
-        "truncated": len(text) > MAX_DOCUMENT_CHARS,
+        "text": text,
+        "tokens": tokens,
+        "truncated": was_cut,
     }
 
 
@@ -353,6 +355,34 @@ def expected_similarity(run_id: str, question_id: str) -> list[dict]:
     else:
         by_id = cached
     return [by_id[d] for d in missing if d in by_id]
+
+
+@app.post("/api/text-similarity")
+def text_similarity(body: dict = Body(...)) -> dict:
+    """Cosine similarity of two texts, embedded the same way RAG embeds a question.
+
+    Uses ``rag.embed_question`` (same model and dimensions as the index), and the
+    cosine similarity that pgvector reports as ``1 - (embedding <=> query)``.
+    """
+    texts = [body.get("text_a"), body.get("text_b")]
+    if not all(isinstance(t, str) and t.strip() for t in texts):
+        raise HTTPException(400, "Both texts must be non-empty")
+    if any(len(t) > MAX_DOCUMENT_CHARS for t in texts):
+        raise HTTPException(400, "Text is too long")
+    try:
+        import numpy as np
+
+        from src.scripts.poc import rag
+
+        client = settings.get_openai_client(traced=False)
+        a, b = (np.array(rag.embed_question(client, t), dtype=np.float64) for t in texts)
+    except Exception as exc:  # no key, network error
+        raise HTTPException(
+            503,
+            f"Could not compute similarity ({type(exc).__name__}). Check OPENAI_API_KEY and the network.",
+        )
+    similarity = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+    return {"similarity": similarity, "model": settings.EMBEDDING_MODEL}
 
 
 # --------------------------------------------------------------------------- #

@@ -32,12 +32,23 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); display: flex; flex-direction: column; }
-header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+header { flex-wrap: wrap; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
 header .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 select, textarea, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 select { padding: 3px 6px; }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); }
-#list { overflow-y: auto; border-right: 1px solid var(--border); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--lw, 280px) minmax(0, 1fr) var(--cw, 340px); }
+main.nolist { --lw: 34px; }
+main.nocmp { --cw: 34px; }
+.side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+#listWrap { border-right: 1px solid var(--border); }
+#cmpSide { border-left: 1px solid var(--border); }
+.sidebar-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.sidebar-head .ttl { flex: 1; white-space: nowrap; overflow: hidden; }
+.sidebar-body { flex: 1; min-height: 0; overflow-y: auto; }
+#cmpBody { padding: 10px 12px; }
+main.nolist #listWrap .ttl, main.nolist #list, main.nocmp #cmpSide .ttl, main.nocmp #cmpBody { display: none; }
+main.nolist #listWrap .sidebar-head, main.nocmp #cmpSide .sidebar-head { padding: 6px 4px; justify-content: center; }
+#list { overflow-y: auto; flex: 1; min-height: 0; }
 .row { padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .row:hover { background: var(--hover); }
 .row.sel { background: var(--sel); }
@@ -69,6 +80,8 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minma
 .card .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .rk { width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--sel); font-size: 12px; font-weight: 600; flex: none; }
 .sim { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+#cmp textarea { width: 100%; height: 220px; min-height: 120px; padding: 8px; resize: vertical; box-sizing: border-box; }
+#cmp .crow { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
 button.small { font-size: 12px; padding: 1px 8px; cursor: pointer; }
 button.small:hover { background: var(--hover); }
 pre.doc { margin: 8px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -90,7 +103,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   <button id="theme" class="small" type="button" title="Switch between light and dark mode"></button>
 </header>
 <main>
-  <div id="list"></div>
+  <aside id="listWrap" class="side">
+    <div class="sidebar-head"><span class="ttl">Questions</span><button id="listToggle" class="small" type="button"></button></div>
+    <div id="list"></div>
+  </aside>
   <div id="right">
     <div id="detail"><div class="empty">Select a question.</div></div>
     <div id="notes">
@@ -98,6 +114,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
       <textarea id="note" placeholder="Write what you see in this question"></textarea>
     </div>
   </div>
+  <aside id="cmpSide" class="side">
+    <div class="sidebar-head"><button id="cmpToggle" class="small" type="button"></button><span class="ttl">Compare two texts</span></div>
+    <div class="sidebar-body"><div id="cmpBody"></div></div>
+  </aside>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -203,19 +223,63 @@ function docCard(d, opts) {
     d.is_cited ? el('span', { class: 'pill cited', text: 'cited in answer' }) : null,
     el('span', { class: 'sim', text: 'similarity ' + (d.similarity != null ? d.similarity.toFixed(3) : 'n/a') }));
   card.append(head, el('div', { class: 'path', text: d.path || '' }));
+  addShowText(card, d.doc_id);
+  return card;
+}
+
+function addShowText(card, docId) {
   const holder = el('div');
   const btn = el('button', { class: 'small', text: 'Show text', style: 'margin-top:6px' });
+  const copyBtn = el('button', { class: 'small', text: 'Copy text', style: 'margin-top:6px;margin-left:6px', title: 'Copy the exact text that was embedded for this document' });
+  let cached = null;
+  const load = async () => {
+    if (!cached) cached = await api(`${base()}/questions/${encodeURIComponent(state.current)}/documents/${encodeURIComponent(docId)}`);
+    return cached;
+  };
   btn.addEventListener('click', async () => {
     if (holder.childNodes.length) { holder.replaceChildren(); btn.textContent = 'Show text'; return; }
     btn.textContent = 'Loading…';
     try {
-      const doc = await api(`${base()}/questions/${encodeURIComponent(state.current)}/documents/${encodeURIComponent(d.doc_id)}`);
-      holder.replaceChildren(el('pre', { class: 'doc', text: doc.text + (doc.truncated ? '\n\n[Shortened for display]' : '') }));
+      const doc = await load();
+      holder.replaceChildren(el('pre', { class: 'doc', text: doc.text + (doc.truncated ? '\n\n[Cut at the embedding token limit, as when it was embedded]' : '') }));
       btn.textContent = 'Hide text';
     } catch (e) { holder.replaceChildren(el('div', { class: 'src', text: 'Could not load the text: ' + e.message })); btn.textContent = 'Show text'; }
   });
-  card.append(btn, holder);
-  return card;
+  copyBtn.addEventListener('click', async () => {
+    copyBtn.textContent = 'Copying…';
+    try {
+      await navigator.clipboard.writeText((await load()).text);
+      copyBtn.textContent = 'Copied';
+    } catch (e) { copyBtn.textContent = 'Copy failed'; }
+    setTimeout(() => { copyBtn.textContent = 'Copy text'; }, 1500);
+  });
+  card.append(btn, copyBtn, holder);
+}
+
+function renderCompare(d) {
+  const box = el('div', { id: 'cmp' });
+  const a = el('textarea', { placeholder: 'First text' });
+  a.value = d.question;
+  const b = el('textarea', { placeholder: 'Type or paste any text to compare' });
+  const out = el('span', { class: 'src' });
+  const go = el('button', { class: 'small', text: 'Compute similarity', type: 'button' });
+  const reset = el('button', { class: 'small', text: 'Use the question', type: 'button' });
+  const clear = el('button', { class: 'small', text: 'Clear', type: 'button' });
+  reset.addEventListener('click', () => { a.value = d.question; });
+  clear.addEventListener('click', () => { a.value = ''; a.focus(); });
+  go.addEventListener('click', async () => {
+    out.textContent = 'Computing…';
+    try {
+      const r = await api('/api/text-similarity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text_a: a.value, text_b: b.value }) });
+      out.textContent = `Cosine similarity: ${r.similarity.toFixed(4)} (${r.model})`;
+    } catch (e) { out.textContent = e.message; }
+  });
+  box.append(
+    el('div', { class: 'src', text: 'Compare two texts with the same embedding model RAG uses. The first text starts as the question.' }),
+    el('div', { class: 'crow' }, el('span', { class: 'src', text: 'First text' }), reset, clear), a,
+    el('div', { class: 'crow' }, el('span', { class: 'src', text: 'Second text' })), b,
+    el('div', { class: 'crow' }, go, out));
+  return box;
 }
 
 function renderDetail(d) {
@@ -244,6 +308,7 @@ function renderDetail(d) {
       box.append(info);
       if (e.in_table) fillSimilarity(info, e.doc_id, d.question_id);
     }
+    addShowText(box, e.doc_id);
     root.append(box);
   }
 
@@ -252,6 +317,7 @@ function renderDetail(d) {
 
   $('detail').replaceChildren(root);
   $('detail').scrollTop = 0;
+  $('cmpBody').replaceChildren(renderCompare(d));
   $('note').value = d.note || '';
   $('saved').textContent = '';
 }
@@ -283,6 +349,25 @@ $('note').addEventListener('input', () => {
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(() => { state.saveTimer = null; saveNote(); }, 800);
 });
+function applyLayout() {
+  const main = document.querySelector('main');
+  const noList = localStorage.getItem('listHidden') === '1';
+  const noCmp = localStorage.getItem('cmpHidden') === '1';
+  main.classList.toggle('nolist', noList);
+  main.classList.toggle('nocmp', noCmp);
+  $('listToggle').textContent = noList ? '»' : '«';
+  $('listToggle').title = noList ? 'Show the questions list' : 'Hide the questions list';
+  $('cmpToggle').textContent = noCmp ? '«' : '»';
+  $('cmpToggle').title = noCmp ? 'Show the compare panel' : 'Hide the compare panel';
+}
+for (const [btn, key] of [['listToggle', 'listHidden'], ['cmpToggle', 'cmpHidden']]) {
+  $(btn).addEventListener('click', () => {
+    localStorage.setItem(key, localStorage.getItem(key) === '1' ? '0' : '1');
+    applyLayout();
+  });
+}
+applyLayout();
+
 $('note').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('note').blur(); });
 
 document.addEventListener('keydown', (e) => {
