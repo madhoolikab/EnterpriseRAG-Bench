@@ -91,13 +91,13 @@ The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. R
 
 The judge needed one small fix in `src/llm/anthropic_llm.py`: it no longer forces `temperature = 1` when extended thinking is on.
 
-The error analysis UI (Phase 6) is built. It reads the run folders in `poc_runs/`, shows each question with its answer, expected documents and retrieved documents, and saves notes per run. It does not show judge results yet.
+The error analysis UI (Phase 6) is built. It reads the run folders in `poc_runs/`, shows each question with its answer, expected documents and retrieved documents, and saves notes per run. It also shows the run metrics (from `metrics.json` and `judge_results.json`) in a bar at the top, and the judge verdict, reasoning and scores for each question. A run that has not been judged shows only the retrieval metrics.
 
 ## Next steps
 
 1. Look at why 3 of the 10 questions missed their expected document.
 2. Run all 50 questions with `run_poc_eval`, then score them with the judge.
-3. Add the judge results to the UI, and consider logging the similarity of missed expected documents during the run.
+3. Consider logging the similarity of missed expected documents during the run.
 4. Confirm the open item in the plan, which is the generation model name.
 
 ## Running the POC pipeline
