@@ -86,6 +86,20 @@ button.small { font-size: 12px; padding: 1px 8px; cursor: pointer; }
 button.small:hover { background: var(--hover); }
 pre.doc { margin: 8px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+#metrics { flex: none; border-bottom: 1px solid var(--border); padding: 8px 14px; }
+#metrics .mhead { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+#metrics .mbody { margin-top: 8px; }
+#metrics.collapsed .mbody { display: none; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile { border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; background: var(--panel); min-width: 96px; }
+.tile .tl { font-size: 11px; color: var(--muted); }
+.tile .tv { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile.grp { border-style: dashed; }
+table.bd { border-collapse: collapse; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.bd th, table.bd td { border: 1px solid var(--border); padding: 2px 8px; text-align: right; }
+table.bd th:first-child, table.bd td:first-child { text-align: left; }
+.judge { margin-top: 12px; }
+.judge .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
 .empty { padding: 24px; color: var(--muted); }
 </style>
 </head>
@@ -97,11 +111,14 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
     <option value="all">All questions</option>
     <option value="miss">Misses only</option>
     <option value="hit">Hits only</option>
+    <option value="wrong">Wrong answers (judge)</option>
+    <option value="right">Correct answers (judge)</option>
   </select></label>
   <span id="count" class="hint" style="margin-left:0"></span>
   <span class="hint">↑ ↓ or j k to move, Esc to leave the notes box</span>
   <button id="theme" class="small" type="button" title="Switch between light and dark mode"></button>
 </header>
+<section id="metrics"></section>
 <main>
   <aside id="listWrap" class="side">
     <div class="sidebar-head"><span class="ttl">Questions</span><button id="listToggle" class="small" type="button"></button></div>
@@ -154,7 +171,13 @@ function pill(q) {
 
 function visibleQuestions() {
   const f = $('filter').value;
-  return state.questions.filter((q) => f === 'all' || (f === 'hit' && q.hit === true) || (f === 'miss' && q.hit === false));
+  return state.questions.filter((q) => f === 'all' || (f === 'hit' && q.hit === true) || (f === 'miss' && q.hit === false)
+    || (f === 'wrong' && q.answer_correct === false) || (f === 'right' && q.answer_correct === true));
+}
+
+function answerPill(q) {
+  if (q.answer_correct == null) return null;
+  return el('span', { class: 'pill ' + (q.answer_correct ? 'hit' : 'miss'), text: q.answer_correct ? 'correct' : 'wrong', title: 'Judge verdict on the answer' });
 }
 
 function renderList() {
@@ -169,7 +192,7 @@ function renderList() {
         el('span', { class: 'id', text: q.question_id }),
         el('span', { class: 'type', text: q.question_type || '' }),
         q.has_note ? el('span', { class: 'dot', title: 'Has a note' }) : null,
-        el('span', { class: 'spacer' }, pill(q))),
+        el('span', { class: 'spacer' }, answerPill(q), answerPill(q) ? ' ' : null, pill(q))),
       el('div', { class: 'snip', text: q.question }));
     list.append(row);
   }
@@ -179,11 +202,93 @@ async function loadRun(runId) {
   state.run = runId;
   state.questions = await api(`${base()}/questions`);
   state.current = null;
+  loadMetrics(runId);
   renderList();
   const wanted = location.hash.split('/')[1];
   const shown = visibleQuestions();
   const first = shown.find((q) => q.question_id === wanted) || shown[0];
   if (first) await select(first.question_id); else renderEmpty();
+}
+
+const pctFrac = (v) => (v == null ? 'n/a' : (v * 100).toFixed(0) + '%');
+const pctVal = (v) => (v == null ? 'n/a' : Number(v).toFixed(0) + '%');
+const dec = (v, n) => (v == null ? 'n/a' : Number(v).toFixed(n));
+
+function tile(label, value, hint, cls) {
+  return el('div', { class: 'tile' + (cls ? ' ' + cls : ''), title: hint || '' },
+    el('div', { class: 'tl', text: label }), el('div', { class: 'tv', text: value }));
+}
+
+function breakdownTable(title, groups, withJudge) {
+  const names = Object.keys(groups || {});
+  if (!names.length) return null;
+  const cols = withJudge
+    ? [['Questions', (g) => g.count], ['Correct', (g) => pctVal(g.average_correctness_pct)], ['Complete', (g) => pctVal(g.average_completeness_pct)], ['Combined', (g) => pctVal(g.combined_correctness_completeness_score)], ['Judge recall', (g) => pctVal(g.average_recall_pct)], ['Extra docs', (g) => dec(g.average_invalid_extra_docs, 1)]]
+    : [['Questions', (g) => g.questions], ['Hit rate', (g) => pctFrac(g.hit_rate)], ['Mean recall', (g) => pctFrac(g.mean_recall)], ['MRR', (g) => dec(g.mean_reciprocal_rank, 3)]];
+  const table = el('table', { class: 'bd' }, el('tr', null, el('th', { text: title }), ...cols.map((c) => el('th', { text: c[0] }))));
+  for (const n of names) table.append(el('tr', null, el('td', { text: n }), ...cols.map((c) => el('td', { text: String(c[1](groups[n])) }))));
+  return table;
+}
+
+async function loadMetrics(runId) {
+  let m;
+  try { m = await api(`/api/runs/${encodeURIComponent(runId)}/metrics`); }
+  catch (e) { $('metrics').replaceChildren(el('div', { class: 'src', text: 'Could not load metrics: ' + e.message })); return; }
+  if (runId !== state.run) return;
+  const box = $('metrics');
+  const collapsed = localStorage.getItem('metricsHidden') === '1';
+  box.classList.toggle('collapsed', collapsed);
+  const toggle = el('button', { class: 'small', type: 'button', text: collapsed ? 'Show' : 'Hide', onclick: () => {
+    const now = !box.classList.contains('collapsed');
+    box.classList.toggle('collapsed', now);
+    localStorage.setItem('metricsHidden', now ? '1' : '0');
+    toggle.textContent = now ? 'Show' : 'Hide';
+  } });
+  const c = m.config || {};
+  const settings = [c.embedding_model && `${c.embedding_model} (${c.dimensions})`, c.top_k != null && `top ${c.top_k}`, c.search, c.generation_model].filter(Boolean).join(' · ');
+  const head = el('div', { class: 'mhead' }, el('strong', { text: 'Run metrics' }), el('span', { text: `${c.num_questions != null ? c.num_questions + ' questions' : ''}${settings ? ' · ' + settings : ''}` }), el('span', { class: 'spacer' }), toggle);
+  const body = el('div', { class: 'mbody' });
+  const o = m.retrieval && m.retrieval.overall;
+  const tiles = el('div', { class: 'tiles' });
+  if (o) {
+    tiles.append(
+      tile('Hit rate', pctFrac(o.hit_rate), 'Share of questions where an expected document was in the retrieved top results (our own metric, no LLM)'),
+      tile('Mean recall', pctFrac(o.mean_recall), 'Average share of the expected documents that were retrieved (our own metric)'),
+      tile('MRR', dec(o.mean_reciprocal_rank, 3), 'Mean reciprocal rank of the first expected document: 1 means rank 1, 0.5 rank 2, 0 not retrieved'));
+    if (o.abstain_rate != null) tiles.append(tile('Abstain rate', pctFrac(o.abstain_rate), 'Share of unanswerable questions where the model said the answer is not available'));
+  }
+  const j = m.judge && m.judge.aggregate;
+  if (j) {
+    tiles.append(
+      tile('Correctness', pctVal(j.average_correctness_pct), 'Judge (LLM): share of answers aligned with the gold answer', 'grp'),
+      tile('Completeness', pctVal(j.average_completeness_pct), 'Judge (LLM): average share of the gold answer facts the answer supports', 'grp'),
+      tile('Combined', pctVal(j.combined_correctness_completeness_score), 'Average of completeness, counting 0 for wrong answers (plain arithmetic)', 'grp'),
+      tile('Judge recall', pctVal(j.average_recall_pct), 'Computed: share of expected documents among the documents submitted to the judge', 'grp'),
+      tile('Extra docs', dec(j.average_invalid_extra_docs, 1), 'Computed: submitted documents that are neither expected nor valid, per question (lower is better)', 'grp'));
+  } else {
+    tiles.append(el('div', { class: 'src', style: 'align-self:center', text: 'This run has not been scored by the judge yet (no judge_results.json).' }));
+  }
+  body.append(tiles);
+  const parts = [];
+  if (m.retrieval) parts.push(breakdownTable('Expected source', m.retrieval.by_expected_source, false), breakdownTable('Question type', m.retrieval.by_question_type, false));
+  if (m.judge) parts.push(breakdownTable('Question type (judge)', m.judge.by_question_type, true));
+  const tables = parts.filter(Boolean);
+  if (tables.length) body.append(el('details', { style: 'margin-top:6px' }, el('summary', { text: 'Breakdowns' }), ...tables));
+  box.replaceChildren(head, body);
+}
+
+function renderJudge(j) {
+  if (!j) return null;
+  const box = el('div', { class: 'card judge' });
+  box.append(el('div', { class: 'chips' },
+    el('strong', { text: 'Judge' }),
+    el('span', { class: 'pill ' + (j.answer_correct ? 'hit' : 'miss'), text: j.answer_correct ? 'answer correct' : 'answer wrong' }),
+    el('span', { class: 'pill na', text: 'completeness ' + pctVal(j.completeness_pct) }),
+    el('span', { class: 'pill na', text: 'judge recall ' + pctVal(j.document_recall_pct) }),
+    el('span', { class: 'pill na', text: 'extra docs ' + (j.invalid_extra_docs == null ? 'n/a' : j.invalid_extra_docs) }),
+    j.corrected ? el('span', { class: 'pill cited', text: 'gold corrected' }) : null));
+  if (j.correctness_reasoning) box.append(el('div', { class: 'text', text: j.correctness_reasoning }));
+  return box;
 }
 
 function renderEmpty() {
@@ -286,6 +391,8 @@ function renderDetail(d) {
   const root = el('div');
   root.append(el('div', { class: 'label', text: `Question · ${d.question_id} · ${d.question_type || ''}` }), el('div', { class: 'text', text: d.question }));
   root.append(el('div', { class: 'label', text: 'RAG answer' }), el('div', { class: 'text', text: d.answer || '(empty)' }));
+  const judgeBox = renderJudge(d.judge);
+  if (judgeBox) root.append(judgeBox);
   if (d.gold_answer) {
     root.append(el('details', { style: 'margin-top:10px' }, el('summary', { text: 'Expected answer' }), el('div', { class: 'text', style: 'margin-top:6px', text: d.gold_answer })));
   }

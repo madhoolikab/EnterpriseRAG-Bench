@@ -2,7 +2,9 @@
 
 Reads the run folders in ``poc_runs/`` (``retrieval.jsonl`` and friends) and
 shows one question at a time with its answer, expected documents and the
-retrieved documents. Notes are saved per run in ``notes.json`` in the run folder.
+retrieved documents. It also shows the run metrics (``metrics.json``) and, when
+the run has been scored, the judge results (``judge_results.json``). Notes are
+saved per run in ``notes.json`` in the run folder.
 
 Usage:
     .venv/bin/python -m src.scripts.poc.app [OPTIONS]
@@ -77,6 +79,18 @@ def _find_row(run_id: str, question_id: str) -> dict:
     raise HTTPException(404, "Question not found")
 
 
+def _judge_by_question(run_id: str) -> dict[str, dict]:
+    """Judge result of each question, keyed by question id. Empty if not judged."""
+    judge = _read_json(os.path.join(_run_dir(run_id), "judge_results.json"))
+    if not isinstance(judge, dict):
+        return {}
+    return {
+        q["question_id"]: q
+        for q in judge.get("questions", [])
+        if isinstance(q, dict) and "question_id" in q
+    }
+
+
 def _list_run_ids() -> list[str]:
     if not os.path.isdir(settings.RUNS_DIR):
         return []
@@ -121,7 +135,23 @@ def _write_json_atomic(path: str, data: Any) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _question_summary(row: dict, notes: dict[str, str]) -> dict:
+def _judge_summary(judge: dict | None) -> dict | None:
+    """The judge fields shown in the UI for one question."""
+    if not judge:
+        return None
+    return {
+        "answer_correct": judge.get("answer_correct"),
+        "correctness_reasoning": judge.get("correctness_reasoning", ""),
+        "completeness_pct": judge.get("completeness_pct"),
+        "document_recall_pct": judge.get("document_recall_pct"),
+        "invalid_extra_docs": judge.get("invalid_extra_docs"),
+        "corrected": bool(judge.get("corrected")),
+    }
+
+
+def _question_summary(
+    row: dict, notes: dict[str, str], judge: dict | None = None
+) -> dict:
     metrics = row.get("metrics") or {}
     has_expected = bool(row.get("expected_doc_ids"))
     return {
@@ -132,10 +162,11 @@ def _question_summary(row: dict, notes: dict[str, str]) -> dict:
         "hit": bool(metrics.get("hit")) if has_expected else None,
         "first_expected_rank": metrics.get("first_expected_rank"),
         "has_note": bool(notes.get(row["question_id"], "").strip()),
+        "answer_correct": judge.get("answer_correct") if judge else None,
     }
 
 
-def _question_detail(row: dict, note: str) -> dict:
+def _question_detail(row: dict, note: str, judge: dict | None = None) -> dict:
     expected_ids = row.get("expected_doc_ids") or []
     cited = set(row.get("cited_ranks") or [])
     retrieved = [
@@ -166,7 +197,8 @@ def _question_detail(row: dict, note: str) -> dict:
     ]
     metrics = row.get("metrics") or {}
     return {
-        **_question_summary(row, {row["question_id"]: note}),
+        **_question_summary(row, {row["question_id"]: note}, judge),
+        "judge": _judge_summary(judge),
         "answer": row.get("answer", ""),
         "gold_answer": row.get("gold_answer", ""),
         "abstained": metrics.get("abstained"),
@@ -215,13 +247,51 @@ def list_runs() -> list[dict]:
 @app.get("/api/runs/{run_id}/questions")
 def list_questions(run_id: str) -> list[dict]:
     notes = _read_notes(run_id)
-    return [_question_summary(row, notes) for row in _load_rows(run_id)]
+    judged = _judge_by_question(run_id)
+    return [
+        _question_summary(row, notes, judged.get(row["question_id"]))
+        for row in _load_rows(run_id)
+    ]
+
+
+@app.get("/api/runs/{run_id}/metrics")
+def run_metrics(run_id: str) -> dict:
+    """Run level numbers: retrieval metrics, judge totals and the main settings.
+
+    Each part is null when its file is missing, for example before the judge ran.
+    """
+    run_dir = _run_dir(run_id)
+    run_config = _read_json(os.path.join(run_dir, "run_config.json")) or {}
+    judge = _read_json(os.path.join(run_dir, "judge_results.json"))
+    judge = judge if isinstance(judge, dict) else {}
+    return {
+        "config": {
+            k: run_config.get(k)
+            for k in (
+                "created_at",
+                "num_questions",
+                "embedding_model",
+                "dimensions",
+                "generation_model",
+                "top_k",
+                "search",
+            )
+        },
+        "retrieval": _read_json(os.path.join(run_dir, "metrics.json")),
+        "judge": {
+            "aggregate": judge.get("aggregate_stats"),
+            "by_question_type": judge.get("question_type_stats"),
+        }
+        if judge.get("aggregate_stats")
+        else None,
+    }
 
 
 @app.get("/api/runs/{run_id}/questions/{question_id}")
 def get_question(run_id: str, question_id: str) -> dict:
     row = _find_row(run_id, question_id)
-    return _question_detail(row, _read_notes(run_id).get(question_id, ""))
+    judge = _judge_by_question(run_id).get(question_id)
+    return _question_detail(row, _read_notes(run_id).get(question_id, ""), judge)
 
 
 @app.put("/api/runs/{run_id}/questions/{question_id}/note")

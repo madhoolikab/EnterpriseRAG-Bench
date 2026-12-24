@@ -6,6 +6,7 @@ import random
 import re
 
 from src.llm import Message, get_llm
+from src.llm.interface import LLMInterface
 from src.prompts.answer_evaluation import (
     ANSWER_CITATION_STRIPPING_PROMPT,
     ANSWER_DOC_EVALUATION_PROMPT,
@@ -22,6 +23,24 @@ from src.utils.document_index import (
 from src.utils.json_extraction import extract_json_from_response
 
 _MAX_LLM_RETRIES = 3
+
+# Model for the correctness and fact check judges. Tested on the POC run
+# (10 questions) against Sonnet: same verdicts and the same completeness with
+# thinking off, at a fraction of the cost. Override with JUDGE_MODEL_NAME.
+DEFAULT_ANTHROPIC_JUDGE_MODEL = "claude-haiku-5-5"
+
+
+def get_judge_llm() -> LLMInterface:
+    """LLM for the correctness and fact check judges.
+
+    With the Anthropic provider this is Haiku 5.5 with thinking off (or the
+    model in JUDGE_MODEL_NAME, also with thinking off). With another provider
+    it is the default LLM, as before.
+    """
+    if os.environ.get("LLM_PROVIDER", "openai").lower() != "anthropic":
+        return get_llm(tools=None, quiet=True)
+    model = os.environ.get("JUDGE_MODEL_NAME") or DEFAULT_ANTHROPIC_JUDGE_MODEL
+    return get_llm(tools=None, quiet=True, reasoning_level=None, model=model)
 
 DEFAULT_QUESTIONS_FILE = "questions.jsonl"
 
@@ -530,7 +549,7 @@ def validate_single_fact(answer: str, statement: str) -> bool:
 
     for attempt in range(_MAX_LLM_RETRIES):
         try:
-            llm = get_llm(tools=None, quiet=True)
+            llm = get_judge_llm()
             messages: list[Message] = [Message(role="user", content=prompt)]
 
             response = ""

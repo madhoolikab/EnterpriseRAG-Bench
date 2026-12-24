@@ -37,6 +37,7 @@ from src.utils.eval_utils import (
     build_type_order,
     dedupe_doc_ids,
     evaluate_documents_with_consensus,
+    get_judge_llm,
     group_results_by_type,
     load_answers,
     load_questions,
@@ -89,7 +90,7 @@ def evaluate_answer_correctness(
 
     for attempt in range(_MAX_LLM_RETRIES):
         try:
-            llm = get_llm(tools=None, quiet=True)
+            llm = get_judge_llm()
             messages: list[Message] = [Message(role="user", content=prompt)]
 
             response = ""
