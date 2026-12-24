@@ -167,6 +167,10 @@ class AnthropicLLM(LLMInterface):
                 "type": "enabled",
                 "budget_tokens": budget_tokens_map[self.reasoning_level],
             }
+        elif self.reasoning_level is None and "claude-haiku-5" in self.model:
+            # Haiku 5.x thinks adaptively when no thinking field is sent, so
+            # turning reasoning off has to be explicit.
+            kwargs["thinking"] = {"type": "disabled"}
 
         tool_calls: list[ToolCall] = []
         current_tool: dict[str, Any] | None = None
