@@ -7,6 +7,7 @@ import re
 
 from src.llm import Message, get_llm
 from src.llm.interface import LLMInterface
+from src.llm.tracing import log_to_span, traced_span
 from src.prompts.answer_evaluation import (
     ANSWER_CITATION_STRIPPING_PROMPT,
     ANSWER_DOC_EVALUATION_PROMPT,
@@ -547,23 +548,31 @@ def validate_single_fact(answer: str, statement: str) -> bool:
         statement=statement,
     )
 
-    for attempt in range(_MAX_LLM_RETRIES):
-        try:
-            llm = get_judge_llm()
-            messages: list[Message] = [Message(role="user", content=prompt)]
+    with traced_span("fact_check", span_type="llm") as span:
+        log_to_span(span, input=prompt, metadata={"statement": statement})
+        for attempt in range(_MAX_LLM_RETRIES):
+            try:
+                llm = get_judge_llm()
+                messages: list[Message] = [Message(role="user", content=prompt)]
 
-            response = ""
-            for chunk in llm.generate(messages):
-                if isinstance(chunk, str):
-                    response += chunk
+                response = ""
+                for chunk in llm.generate(messages):
+                    if isinstance(chunk, str):
+                        response += chunk
 
-            first_line = (
-                response.strip().splitlines()[0].strip() if response.strip() else ""
-            )
-            return re.search(r"\byes\b", first_line, re.IGNORECASE) is not None
-        except Exception:
-            if attempt == _MAX_LLM_RETRIES - 1:
-                raise
+                first_line = (
+                    response.strip().splitlines()[0].strip() if response.strip() else ""
+                )
+                supported = re.search(r"\byes\b", first_line, re.IGNORECASE) is not None
+                log_to_span(
+                    span,
+                    output={"supported": supported, "response": response.strip()},
+                    metadata={"attempts": attempt + 1},
+                )
+                return supported
+            except Exception:
+                if attempt == _MAX_LLM_RETRIES - 1:
+                    raise
     return False
 
 

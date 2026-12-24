@@ -25,6 +25,7 @@ Args:
 """
 
 import argparse
+import contextvars
 import json
 import os
 import random
@@ -33,6 +34,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.utils.eval_utils import (
+    DEFAULT_ANTHROPIC_JUDGE_MODEL,
     DEFAULT_QUESTIONS_FILE,
     build_type_order,
     dedupe_doc_ids,
@@ -50,6 +52,7 @@ from src.utils.eval_utils import (
     validate_single_fact,
 )
 from src.llm import Message, get_llm
+from src.llm.tracing import init_tracing, log_to_span, traced_span
 from src.prompts.answer_evaluation import ANSWER_WHOLISTIC_EVALUATION_PROMPT
 from src.utils.document_index import DEFAULT_UUID_INDEX_CACHE_FILE
 from src.utils.file_io import load_json_file, write_json_file
@@ -88,36 +91,45 @@ def evaluate_answer_correctness(
         candidate_answer=candidate_answer,
     )
 
-    for attempt in range(_MAX_LLM_RETRIES):
-        try:
-            llm = get_judge_llm()
-            messages: list[Message] = [Message(role="user", content=prompt)]
+    with traced_span("correctness_judge", span_type="llm") as span:
+        log_to_span(span, input=prompt)
+        for attempt in range(_MAX_LLM_RETRIES):
+            try:
+                llm = get_judge_llm()
+                messages: list[Message] = [Message(role="user", content=prompt)]
 
-            response = ""
-            for chunk in llm.generate(messages):
-                if isinstance(chunk, str):
-                    response += chunk
-        except Exception:
-            continue
+                response = ""
+                for chunk in llm.generate(messages):
+                    if isinstance(chunk, str):
+                        response += chunk
+            except Exception:
+                continue
 
-        response = response.strip()
+            response = response.strip()
 
-        try:
-            parsed = json.loads(extract_json_from_response(response))
-        except Exception:
-            continue
+            try:
+                parsed = json.loads(extract_json_from_response(response))
+            except Exception:
+                continue
 
-        if not isinstance(parsed, dict):
-            continue
+            if not isinstance(parsed, dict):
+                continue
 
-        aligned = parsed.get("aligned", "")
-        reason = parsed.get("reason", "")
-        if not isinstance(aligned, str):
-            continue
+            aligned = parsed.get("aligned", "")
+            reason = parsed.get("reason", "")
+            if not isinstance(aligned, str):
+                continue
 
-        is_aligned = re.search(r"\byes\b", aligned, re.IGNORECASE) is not None
-        return (is_aligned, reason if isinstance(reason, str) else "")
+            is_aligned = re.search(r"\byes\b", aligned, re.IGNORECASE) is not None
+            reason = reason if isinstance(reason, str) else ""
+            log_to_span(
+                span,
+                output={"aligned": is_aligned, "reason": reason},
+                metadata={"attempts": attempt + 1},
+            )
+            return (is_aligned, reason)
 
+        log_to_span(span, output={"aligned": None}, metadata={"failed": True})
     return (None, "")
 
 
@@ -356,12 +368,18 @@ def score_answer(
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             fact_futures = [
-                executor.submit(validate_single_fact, answer_text, statement)
+                executor.submit(
+                    contextvars.copy_context().run,
+                    validate_single_fact,
+                    answer_text,
+                    statement,
+                )
                 for statement in answer_facts
             ]
 
             if gold_answer:
                 correctness_future = executor.submit(
+                    contextvars.copy_context().run,
                     evaluate_answer_correctness,
                     question_text,
                     gold_answer,
@@ -605,6 +623,7 @@ def main() -> None:
         "--limit", type=int, default=None, help="Max questions to process"
     )
     args = parser.parse_args()
+    init_tracing()  # no-op unless BRAINTRUST_API_KEY and BRAINTRUST_PROJECT are set
 
     # Validate input files exist
     if not os.path.exists(args.answers_file):
@@ -798,7 +817,7 @@ def main() -> None:
         type_order=type_order,
     )
 
-    def evaluate_single_question(
+    def _evaluate_single_question(
         row: dict,
     ) -> tuple[dict | None, dict]:
         """Evaluate a single question: strip citations, doc eval, scoring."""
@@ -842,6 +861,40 @@ def main() -> None:
             f"  extra_docs={extra_str}"
         )
         return updated_q, result
+
+    def evaluate_single_question(
+        row: dict,
+    ) -> tuple[dict | None, dict]:
+        """One Braintrust trace per judged question (no-op when tracing is off)."""
+        qid = row["question_id"]
+        question = questions[qid]
+        with traced_span("judge_question", span_type="task") as span:
+            log_to_span(
+                span,
+                input={
+                    "question": question.get("question"),
+                    "gold_answer": question.get("gold_answer"),
+                    "candidate_answer": row.get("answer"),
+                },
+                metadata={
+                    "question_id": qid,
+                    "question_type": question.get("question_type"),
+                    "judge_provider": os.environ.get("LLM_PROVIDER", "openai"),
+                    "judge_model": os.environ.get("JUDGE_MODEL_NAME")
+                    or DEFAULT_ANTHROPIC_JUDGE_MODEL,
+                    "no_correction": args.no_correction,
+                    "results_file": args.results_file,
+                },
+            )
+            updated_q, result = _evaluate_single_question(row)
+            scores = {
+                "correct": 1.0 if result["answer_correct"] else 0.0,
+                "completeness": result["completeness_pct"] / 100,
+            }
+            if result["document_recall_pct"] is not None:
+                scores["document_recall"] = result["document_recall_pct"] / 100
+            log_to_span(span, output=result, scores=scores)
+            return updated_q, result
 
     def handle_completed_question(
         updated_q: dict | None,
