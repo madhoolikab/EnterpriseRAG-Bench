@@ -66,6 +66,50 @@ def retrieval_metrics(question: dict, retrieved_ids: list[str], answer: str) -> 
     return metrics
 
 
+def score_analysis(question: dict, scores: list[dict], top_k: int) -> dict:
+    """How the question's similarity scores are spread over all stored documents.
+
+    ``scores`` holds every document, best first. Ranks are over all documents.
+    """
+    sims = [s["similarity"] for s in scores]
+    top10 = sims[:10]
+    gaps = [top10[i] - top10[i + 1] for i in range(len(top10) - 1)]
+    biggest = max(range(len(gaps)), key=gaps.__getitem__) if gaps else None
+    pct = lambda p: float(sorted(sims)[min(len(sims) - 1, int(p / 100 * len(sims)))])
+    by_id = {s["dataset_doc_uuid"]: (i + 1, s) for i, s in enumerate(scores)}
+    expected = []
+    for doc_id in question["expected_doc_ids"]:
+        if doc_id in by_id:
+            rank, s = by_id[doc_id]
+            expected.append(
+                {
+                    "doc_id": doc_id,
+                    "source": s["source"],
+                    "similarity": s["similarity"],
+                    "rank": rank,
+                    "in_top_k": rank <= top_k,
+                    "gap_to_top1": sims[0] - s["similarity"],
+                }
+            )
+    return {
+        "documents_scored": len(sims),
+        "min": min(sims),
+        "p50": pct(50),
+        "p90": pct(90),
+        "p99": pct(99),
+        "max": max(sims),
+        "top10_similarities": top10,
+        "top10_sources": [s["source"] for s in scores[:10]],
+        "gap_1_2": gaps[0] if gaps else None,
+        "gaps_top10": gaps,
+        # Position of the largest drop between neighbours in the top 10:
+        # 1 means the drop is between rank 1 and rank 2.
+        "largest_gap_after_rank": biggest + 1 if biggest is not None else None,
+        "largest_gap": gaps[biggest] if biggest is not None else None,
+        "expected": expected,
+    }
+
+
 def mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
@@ -128,12 +172,20 @@ def main() -> None:
     print(f"Run {run_id}: {len(questions)} questions, table {settings.TABLE_NAME}")
 
     rows: list[dict] = []
+    all_scores: dict = {"questions": {}}
     for q in questions:
         expected_info = db.describe_documents(conn, q["expected_doc_ids"])
         missing = [d for d in q["expected_doc_ids"] if d not in expected_info]
 
         with traced_span("eval_question", span_type="eval") as span:
             result = rag.answer_question(q["question"], conn, client)
+            scores = db.all_scores(conn, result["query_embedding"])
+            analysis = score_analysis(q, scores, settings.TOP_K)
+            all_scores.setdefault("doc_ids", sorted(s["dataset_doc_uuid"] for s in scores))
+            by_id = {s["dataset_doc_uuid"]: s["similarity"] for s in scores}
+            all_scores["questions"][q["question_id"]] = [
+                round(by_id[d], 6) for d in all_scores["doc_ids"]
+            ]
             retrieved_ids = [d["dataset_doc_uuid"] for d in result["retrieved"]]
             metrics = retrieval_metrics(q, retrieved_ids, result["answer"])
             sources_for_trace = [
@@ -177,6 +229,16 @@ def main() -> None:
                     "expected_documents": expected_info,
                     "retrieved_document_ids": retrieved_ids,
                     "first_expected_rank": metrics["first_expected_rank"],
+                    "score_analysis": {
+                        k: analysis[k]
+                        for k in (
+                            "top10_similarities",
+                            "gap_1_2",
+                            "largest_gap_after_rank",
+                            "largest_gap",
+                            "expected",
+                        )
+                    },
                     "run_id": run_id,
                 },
                 tags=[q["question_type"], run_id],
@@ -203,6 +265,7 @@ def main() -> None:
                     {d["source"] for d in expected_info.values()}
                 ),
                 "retrieved": result["retrieved"],
+                "score_analysis": analysis,
                 "metrics": metrics,
                 "trace": trace_ids,
             }
@@ -233,6 +296,12 @@ def main() -> None:
     with open(os.path.join(run_dir, "retrieval.jsonl"), "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    # Similarity of every question to every document, for analyze_scores.py.
+    all_scores["note"] = (
+        "questions[qid][i] is the cosine similarity of the question to doc_ids[i]"
+    )
+    with open(os.path.join(run_dir, "all_scores.json"), "w", encoding="utf-8") as f:
+        json.dump(all_scores, f)
     with open(os.path.join(run_dir, "run_config.json"), "w", encoding="utf-8") as f:
         json.dump(
             {

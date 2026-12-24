@@ -102,6 +102,24 @@ def search(
     ]
 
 
+def all_scores(conn: psycopg.Connection, query_embedding: list[float]) -> list[dict]:
+    """Cosine similarity of the question to every stored document, best first."""
+    vec = np.array(query_embedding, dtype=np.float32)
+    rows = conn.execute(
+        sql.SQL("""
+            SELECT dataset_doc_uuid, source, 1 - (embedding <=> %s) AS similarity
+            FROM {table}
+            WHERE chunk_index = 0
+            ORDER BY embedding <=> %s
+            """).format(table=table()),
+        (vec, vec),
+    ).fetchall()
+    return [
+        {"dataset_doc_uuid": r[0], "source": r[1], "similarity": float(r[2])}
+        for r in rows
+    ]
+
+
 def describe_documents(conn: psycopg.Connection, doc_ids: list[str]) -> dict[str, dict]:
     """Source, path and title for the given document IDs that are in the table."""
     if not doc_ids:
