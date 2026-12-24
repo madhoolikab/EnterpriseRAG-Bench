@@ -15,7 +15,7 @@ This plan describes the end to end proof of concept (POC) pipeline. The pipeline
 | Answer judge | Anthropic, through the repo's existing evaluation script |
 | Tracing | Braintrust, using the repo's `src/llm/tracing.py` helpers |
 | Error handling | None for now. Retries and rate limit handling are added when they are needed. |
-| UI | Streamlit, built last, for error analysis |
+| UI | A local FastAPI server with one HTML page, built last, for error analysis |
 | Data | The POC dataset in `generated_data/sources_poc/` and `questions_poc.jsonl` (50 questions) |
 
 The table name includes the settings that produced the vectors, for example `docs_openai3large_1536_whole`. A different model, vector size or chunking choice gets its own table, so vectors from different setups are never mixed.
@@ -43,7 +43,7 @@ The repo's own vector scripts read the OpenAI key from `LLM_API_KEY`. The new sc
 ## Phase 1. Settings and database
 
 1. Make `SOURCES_DIR` and `UUID_INDEX_PATH` in `src/paths.py` overridable by environment variables, with the current values as defaults.
-2. Add the new packages to `requirements.txt` and install them in `.venv`. The packages are `psycopg`, `pgvector` and `streamlit`.
+2. Add the new packages to `requirements.txt` and install them in `.venv`. The packages are `psycopg`, `pgvector`, `fastapi` and `uvicorn`.
 3. Run Postgres with pgvector in Docker through `docker-compose.yml` (the Homebrew pgvector does not support Postgres 17), on port 5433, with the database `enterprise_rag`.
 4. Add a script that creates the extension and the table. Each row holds the document ID, a chunk number (always 0 for now), the source, the path, the title, the content, a JSON column for the remaining document fields, the model name, and the 1,536 number embedding. The primary key is the document ID plus the chunk number.
 
@@ -93,14 +93,14 @@ Run Phases 2 to 4 with `--limit 3` before the full run. Check by hand that the s
 
 ## Phase 6. Error analysis UI, built last
 
-Add `src/scripts/poc/app.py`, a Streamlit app that reads a run folder. The data matches what is logged to Braintrust, so the UI shows the same information as the traces.
+Add `src/scripts/poc/app.py`, a local FastAPI server, and `src/scripts/poc/app_static/index.html`, the page it serves. The server reads the run folders in `poc_runs/` and does not use Braintrust. Start it with `.venv/bin/python -m src.scripts.poc.app` and open `http://127.0.0.1:8000`.
 
-- A run selector, and a table of all questions with filters for question type, source, retrieval hit or miss, and correct or incorrect.
-- A detail view for each question showing the question, the expected answer and the actual answer, the answer facts the judge checked, the expected documents next to the retrieved documents with rank, score and a hit or miss mark, and the judge verdict.
-- A link to the Braintrust trace for each question, when tracing is on.
-- A box for a free text question, which calls the Phase 3 function.
+- A run selector, and a list of questions on the left with a hit or miss mark. The arrow keys (or j and k) move between questions, and a filter shows all questions, only misses or only hits.
+- A detail view for each question showing the full question, the RAG answer, the expected answer (collapsed), the expected documents, and the retrieved documents in order with similarity. The expected document is highlighted, and a tag marks the documents the answer cited. "Show text" shows the text of a document, read from `generated_data/sources_poc/`.
+- For an expected document that was not retrieved, the page shows its similarity to the question and the rank it would have among all documents. This is computed on demand from Postgres and OpenAI, and cached in `similarity_cache.json` in the run folder.
+- A notes box for each question, saved automatically to `notes.json` in the run folder. Questions that have a note are marked in the list.
 
-Open decision. The UI can read the local run folder or fetch traces from Braintrust. The plan starts with the local folder, because it works without extra setup, and adds a Braintrust loader later if it is useful. The Braintrust interface for reading logs needs to be checked at that point.
+The LLM judge results are not shown yet. A link to the Braintrust trace and a box for a free text question are not built.
 
 ## Work breakdown
 
@@ -114,4 +114,3 @@ Each part is a new branch and a pull request that you review and merge.
 
 - Confirm OpenAI for embeddings and generation, and the generation model name.
 - Create the Braintrust account, project and key.
-- Confirm that the local run folder is acceptable as the first data source for the UI.
