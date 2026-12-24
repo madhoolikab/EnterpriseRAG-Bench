@@ -156,4 +156,6 @@ Use the project's `.venv` as shown, because the system `python` on this machine 
 
 ## Tracing
 
-Braintrust tracing turns on when `BRAINTRUST_API_KEY` and `BRAINTRUST_PROJECT` are both set. Every question is one trace with steps for embedding the question, the search and the answer, and the trace holds the question, expected answer, retrieved documents and retrieval scores. Ingestion is traced only with document IDs and counts. The ingestion uses an untraced OpenAI client, so the text of the documents is not uploaded to Braintrust.
+Braintrust tracing turns on when `BRAINTRUST_API_KEY` and `BRAINTRUST_PROJECT` are both set. Every question is one trace with steps for embedding the question, the search and the answer, and the trace holds the question, expected answer, retrieved documents and retrieval scores. Ingestion is traced only with document IDs and counts.
+
+The answer judge (`metrics_based_eval`) is traced too. Each judged question is one `judge_question` trace with the question, gold answer, candidate answer, the verdict and scores (`correct`, `completeness`, `document_recall`). Under it are one `correctness_judge` step and one `fact_check` step per answer fact, each with its prompt, the model's answer, the model and the token counts. Document texts are not uploaded. The document consensus step is not traced. The ingestion uses an untraced OpenAI client, so the text of the documents is not uploaded to Braintrust.
