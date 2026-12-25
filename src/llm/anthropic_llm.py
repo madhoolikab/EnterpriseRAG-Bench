@@ -229,11 +229,29 @@ class AnthropicLLM(LLMInterface):
                         )
                         current_tool = None
 
-        # Log thinking to Braintrust trace if available
-        if thinking_content:
-            span = get_current_span()
-            if span:
+            usage = None
+            try:
+                usage = stream.get_final_message().usage
+            except Exception:
+                pass
+
+        # Log thinking, model and token usage to the Braintrust trace if available
+        span = get_current_span()
+        if span:
+            if thinking_content:
                 span.log(metadata={"thinking": "".join(thinking_content)})
+            try:
+                span.log(metadata={"model": self.model})
+                if usage is not None:
+                    span.log(
+                        metrics={
+                            "prompt_tokens": usage.input_tokens,
+                            "completion_tokens": usage.output_tokens,
+                            "tokens": usage.input_tokens + usage.output_tokens,
+                        }
+                    )
+            except Exception:
+                pass
 
         for tc in tool_calls:
             yield tc
