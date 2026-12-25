@@ -218,6 +218,7 @@ def answer_question(
         )
     return {
         "question": question,
+        "query_embedding": query_embedding,
         "answer": answer,
         "raw_model_output": raw_answer,
         "answer_with_sources": answer_with_sources,
