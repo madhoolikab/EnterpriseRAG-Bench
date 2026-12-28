@@ -1,8 +1,9 @@
 """Show what POC runs cost, or estimate what a planned run will cost.
 
-Costs come from the token counts that Braintrust recorded for each run, so
-nothing is saved in the run folders. Prices are in ``PRICES`` below (US dollars
-per million tokens); check them against the provider's pricing page.
+Actual costs are the estimated costs that Braintrust records on each model call
+of a run, so nothing is saved in the run folders. Only the estimate for a
+planned run uses ``PRICES`` below (US dollars per million tokens); check them
+against the provider's pricing page.
 
 Usage:
     # Actual cost of runs, side by side
@@ -26,11 +27,12 @@ from src.scripts.poc import settings  # loads .env
 
 import os
 
-# Price per million tokens: input, cached input, output. Checked 2026-12-28 against
-# OpenAI's model pages (gpt-5.4 $2.50 / $0.25 / $15, text-embedding-3-large $0.13).
-PRICES: dict[str, tuple[float, float, float]] = {
-    "gpt-5.4": (2.50, 0.25, 15.00),
-    "text-embedding-3-large": (0.13, 0.13, 0.0),
+# Price per million tokens (input, output), used only to estimate a planned run.
+# Checked 2026-12-28 against OpenAI's model pages (gpt-5.4 $2.50 input and $15
+# output, text-embedding-3-large $0.13).
+PRICES: dict[str, tuple[float, float]] = {
+    "gpt-5.4": (2.50, 15.00),
+    "text-embedding-3-large": (0.13, 0.0),
 }
 # Output tokens per answer when estimating, from the 50-question runs (about 170).
 ESTIMATED_OUTPUT_TOKENS = 170
@@ -79,29 +81,23 @@ def usage_for_run(project_id: str, run_id: str) -> dict:
         rows = _btql(
             "select: metadata.model as model, metrics.prompt_tokens as prompt, "
             "metrics.completion_tokens as completion, "
-            "metrics.prompt_cached_tokens as cached "
+            "metrics.prompt_cached_tokens as cached, "
+            "metrics.estimated_cost as cost "
             f"from: project_logs('{project_id}') spans "
             f"filter: root_span_id in ({ids}) and metrics.prompt_tokens is not null "
             "limit: 1000"
         )
         for r in rows:
             m = usage["models"].setdefault(
-                r["model"], {"calls": 0, "prompt": 0, "cached": 0, "completion": 0}
+                r["model"],
+                {"calls": 0, "prompt": 0, "cached": 0, "completion": 0, "cost": 0.0},
             )
             m["calls"] += 1
             m["prompt"] += r["prompt"] or 0
             m["cached"] += r["cached"] or 0
             m["completion"] += r["completion"] or 0
+            m["cost"] += r["cost"] or 0.0
     return usage
-
-
-def cost_of(model: str, m: dict) -> float | None:
-    """Dollars for one model's usage. Cached tokens are part of the prompt tokens."""
-    if model not in PRICES:
-        return None
-    p_in, p_cached, p_out = PRICES[model]
-    uncached = m["prompt"] - m["cached"]
-    return (uncached * p_in + m["cached"] * p_cached + m["completion"] * p_out) / 1e6
 
 
 def print_actual(run_ids: list[str]) -> None:
@@ -124,13 +120,13 @@ def print_actual(run_ids: list[str]) -> None:
         costs = []
         for r in run_ids:
             m = usages[r]["models"].get(model)
-            c = cost_of(model, m) if m else 0.0
+            c = m["cost"] if m else 0.0
             costs.append(c)
-            totals[r] += c or 0.0
+            totals[r] += c
         print(
             f"{model + ' cost':32}"
             + "".join(
-                f"{('$%.4f' % c) if c is not None else 'no price':>{width}}" for c in costs
+                f"{'$%.4f' % c:>{width}}" for c in costs
             )
         )
     print(f"{'Total cost':32}" + "".join(f"{'$%.4f' % totals[r]:>{width}}" for r in run_ids))
@@ -154,7 +150,7 @@ def print_estimate(questions: int, top_k: int, reference_run: str) -> None:
     per_doc = gen["prompt"] / (ref["questions"] * ref_top_k)
     gen_in = questions * top_k * per_doc
     gen_out = questions * ESTIMATED_OUTPUT_TOKENS
-    p_in, _, p_out = PRICES[settings.GENERATION_MODEL]
+    p_in, p_out = PRICES[settings.GENERATION_MODEL]
     gen_cost = (gen_in * p_in + gen_out * p_out) / 1e6
     emb_tokens = (emb["prompt"] / ref["questions"]) * questions if emb else 0
     emb_cost = emb_tokens * PRICES[settings.EMBEDDING_MODEL][0] / 1e6
