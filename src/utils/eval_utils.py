@@ -538,10 +538,11 @@ def update_gold_answer(
     return None
 
 
-def validate_single_fact(answer: str, statement: str) -> bool:
+def check_fact(answer: str, statement: str) -> tuple[bool, str]:
     """Check if a single fact is supported by the answer using LLM.
 
-    Returns True if the first line of the model output contains "yes".
+    Returns ``(supported, judge_response)``. A fact is supported when the first
+    line of the model output contains "yes".
     """
     prompt = INDIVIDUAL_FACT_VALIDATOR_PROMPT.format(
         answer=answer,
@@ -569,11 +570,16 @@ def validate_single_fact(answer: str, statement: str) -> bool:
                     output={"supported": supported, "response": response.strip()},
                     metadata={"attempts": attempt + 1},
                 )
-                return supported
+                return supported, response.strip()
             except Exception:
                 if attempt == _MAX_LLM_RETRIES - 1:
                     raise
-    return False
+    return False, ""
+
+
+def validate_single_fact(answer: str, statement: str) -> bool:
+    """Check if a single fact is supported by the answer using LLM."""
+    return check_fact(answer, statement)[0]
 
 
 # =============================================================================

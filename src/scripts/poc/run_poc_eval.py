@@ -16,6 +16,9 @@ Args:
     --limit        Run only the first N questions
     --question-id  Run one question (may be repeated)
     --run-name     Text added to the run folder name
+    --top-k        Documents given to the model (default POC_TOP_K, 10)
+    --search-mode  "dense" or "hybrid" (default POC_SEARCH_MODE, hybrid)
+    --rrf-k        Constant in the rank fusion score (default POC_RRF_K, 60)
 
 Answer correctness is scored afterwards with the repo's judge:
     LLM_PROVIDER=anthropic python -m src.scripts.answer_evaluation.metrics_based_eval \\
@@ -66,11 +69,18 @@ def retrieval_metrics(question: dict, retrieved_ids: list[str], answer: str) -> 
     return metrics
 
 
-def score_analysis(question: dict, scores: list[dict], top_k: int) -> dict:
+def score_analysis(
+    question: dict,
+    scores: list[dict],
+    top_k: int,
+    keyword_ranking: list[dict] | None = None,
+) -> dict:
     """How the question's similarity scores are spread over all stored documents.
 
     ``scores`` holds every document, best first. Ranks are over all documents.
+    ``keyword_ranking`` adds each expected document's keyword (BM25) rank.
     """
+    keyword_by_id = {k["dataset_doc_uuid"]: k for k in keyword_ranking or []}
     sims = [s["similarity"] for s in scores]
     top10 = sims[:10]
     gaps = [top10[i] - top10[i + 1] for i in range(len(top10) - 1)]
@@ -88,6 +98,7 @@ def score_analysis(question: dict, scores: list[dict], top_k: int) -> dict:
                     "similarity": s["similarity"],
                     "rank": rank,
                     "in_top_k": rank <= top_k,
+                    "keyword_rank": keyword_by_id.get(doc_id, {}).get("keyword_rank"),
                     "gap_to_top1": sims[0] - s["similarity"],
                 }
             )
@@ -152,6 +163,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--question-id", action="append", default=None)
     parser.add_argument("--run-name", default="")
+    parser.add_argument("--top-k", type=int, default=settings.TOP_K)
+    parser.add_argument(
+        "--search-mode", choices=["dense", "hybrid"], default=settings.SEARCH_MODE
+    )
+    parser.add_argument("--rrf-k", type=int, default=settings.RRF_K)
     args = parser.parse_args()
 
     settings.setup_tracing()
@@ -169,22 +185,39 @@ def main() -> None:
 
     conn = db.connect()
     client = settings.get_openai_client()
-    print(f"Run {run_id}: {len(questions)} questions, table {settings.TABLE_NAME}")
+    print(
+        f"Run {run_id}: {len(questions)} questions, table {settings.TABLE_NAME}, "
+        f"search {args.search_mode}, top_k {args.top_k}"
+    )
 
     rows: list[dict] = []
     all_scores: dict = {"questions": {}}
+    keyword_scores: dict = {"questions": {}}
     for q in questions:
         expected_info = db.describe_documents(conn, q["expected_doc_ids"])
         missing = [d for d in q["expected_doc_ids"] if d not in expected_info]
 
         with traced_span("eval_question", span_type="eval") as span:
-            result = rag.answer_question(q["question"], conn, client)
-            scores = db.all_scores(conn, result["query_embedding"])
-            analysis = score_analysis(q, scores, settings.TOP_K)
+            result = rag.answer_question(
+                q["question"],
+                conn,
+                client,
+                top_k=args.top_k,
+                search_mode=args.search_mode,
+                rrf_k=args.rrf_k,
+            )
+            scores = result["rankings"]["dense"]
+            keyword_ranking = result["rankings"]["keyword"]
+            analysis = score_analysis(q, scores, args.top_k, keyword_ranking)
             all_scores.setdefault("doc_ids", sorted(s["dataset_doc_uuid"] for s in scores))
+            keyword_scores.setdefault("doc_ids", all_scores["doc_ids"])
             by_id = {s["dataset_doc_uuid"]: s["similarity"] for s in scores}
             all_scores["questions"][q["question_id"]] = [
                 round(by_id[d], 6) for d in all_scores["doc_ids"]
+            ]
+            kw_by_id = {k["dataset_doc_uuid"]: k["keyword_score"] for k in keyword_ranking}
+            keyword_scores["questions"][q["question_id"]] = [
+                round(kw_by_id.get(d, 0.0), 4) for d in all_scores["doc_ids"]
             ]
             retrieved_ids = [d["dataset_doc_uuid"] for d in result["retrieved"]]
             metrics = retrieval_metrics(q, retrieved_ids, result["answer"])
@@ -197,6 +230,9 @@ def main() -> None:
                     "path": d["path"],
                     "dataset_doc_uuid": d["dataset_doc_uuid"],
                     "similarity": round(d["similarity"], 4),
+                    "dense_rank": d["dense_rank"],
+                    "keyword_rank": d["keyword_rank"],
+                    "fused_score": d["fused_score"],
                     "is_expected_document": d["dataset_doc_uuid"]
                     in q["expected_doc_ids"],
                 }
@@ -302,6 +338,14 @@ def main() -> None:
     )
     with open(os.path.join(run_dir, "all_scores.json"), "w", encoding="utf-8") as f:
         json.dump(all_scores, f)
+    # BM25 score of every question for every document (0 when no word matches).
+    keyword_scores["note"] = (
+        "questions[qid][i] is the BM25 score of the question for doc_ids[i]"
+    )
+    with open(
+        os.path.join(run_dir, "all_keyword_scores.json"), "w", encoding="utf-8"
+    ) as f:
+        json.dump(keyword_scores, f)
     with open(os.path.join(run_dir, "run_config.json"), "w", encoding="utf-8") as f:
         json.dump(
             {
@@ -313,8 +357,16 @@ def main() -> None:
                 "embedding_model": settings.EMBEDDING_MODEL,
                 "dimensions": settings.EMBEDDING_DIMENSIONS,
                 "generation_model": settings.GENERATION_MODEL,
-                "top_k": settings.TOP_K,
-                "search": "exact cosine similarity",
+                "top_k": args.top_k,
+                "search_mode": args.search_mode,
+                "rrf_k": args.rrf_k,
+                "candidate_depth": settings.CANDIDATE_DEPTH,
+                "search": (
+                    "exact cosine similarity merged with BM25 keyword search "
+                    "(Reciprocal Rank Fusion)"
+                    if args.search_mode == "hybrid"
+                    else "exact cosine similarity"
+                ),
                 "system_prompt": rag.SYSTEM_PROMPT,
                 "tracing": bool(
                     os.getenv("BRAINTRUST_API_KEY") and os.getenv("BRAINTRUST_PROJECT")

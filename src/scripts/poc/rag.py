@@ -1,8 +1,8 @@
 """Search the stored documents and answer a question from them.
 
 ``answer_question`` is the one function that the scoring script (and later a UI)
-calls. It embeds the question, finds the closest documents with exact cosine
-search, and asks the generation model to answer using only those documents.
+calls. It embeds the question, finds documents with exact cosine search merged
+with a keyword (BM25) search (or cosine search alone), and asks the generation model to answer using only those documents.
 Every step is a span in a Braintrust trace when tracing is on.
 """
 
@@ -15,7 +15,7 @@ from typing import Any
 from src.scripts.poc import settings
 
 from src.llm.tracing import log_to_span, traced_span
-from src.scripts.poc import db
+from src.scripts.poc import db, keyword
 
 ABSTAIN_PHRASE = "not in the provided documents"
 
@@ -117,6 +117,11 @@ def source_summary(doc: dict) -> dict:
         "path": doc["path"],
         "dataset_doc_uuid": doc["dataset_doc_uuid"],
         "similarity": round(doc["similarity"], 4),
+        "dense_rank": doc.get("dense_rank"),
+        "keyword_rank": doc.get("keyword_rank"),
+        "fused_score": (
+            round(doc["fused_score"], 5) if doc.get("fused_score") is not None else None
+        ),
     }
 
 
@@ -138,15 +143,77 @@ def embed_question(client: Any, question: str) -> list[float]:
         return list(response.data[0].embedding)
 
 
-def retrieve(conn: Any, query_embedding: list[float], top_k: int) -> list[dict]:
-    with traced_span("vector_search", span_type="function") as span:
-        docs = db.search(conn, query_embedding, top_k)
+def rank_all(conn: Any, question: str, query_embedding: list[float]) -> dict:
+    """Rank every stored document for the question, by embedding and by keywords.
+
+    ``dense`` lists all documents by cosine similarity. ``keyword`` lists the
+    documents that share at least one word with the question, by BM25 score.
+    """
+    dense = [
+        dict(d, dense_rank=i)
+        for i, d in enumerate(db.all_scores(conn, query_embedding), 1)
+    ]
+    return {"dense": dense, "keyword": keyword.get_index(conn).ranking(question)}
+
+
+def retrieve(
+    conn: Any,
+    question: str,
+    query_embedding: list[float],
+    top_k: int,
+    search_mode: str,
+    rrf_k: int,
+    depth: int,
+) -> tuple[list[dict], dict]:
+    """The ``top_k`` documents for the question, and the full rankings behind them.
+
+    In "dense" mode the documents are the closest by embedding. In "hybrid" mode
+    the embedding and keyword rankings are merged with Reciprocal Rank Fusion.
+    Each document records its rank in both searches, so a run can be replayed
+    with other settings.
+    """
+    with traced_span("search", span_type="function") as span:
+        rankings = rank_all(conn, question, query_embedding)
+        dense_by_id = {d["dataset_doc_uuid"]: d for d in rankings["dense"]}
+        keyword_by_id = {d["dataset_doc_uuid"]: d for d in rankings["keyword"]}
+        if search_mode == "hybrid":
+            chosen = keyword.fuse_rankings(
+                rankings["dense"], rankings["keyword"], rrf_k, depth
+            )[:top_k]
+            fused_scores = {c["dataset_doc_uuid"]: c["fused_score"] for c in chosen}
+            chosen_ids = [c["dataset_doc_uuid"] for c in chosen]
+        else:
+            chosen_ids = [d["dataset_doc_uuid"] for d in rankings["dense"][:top_k]]
+            fused_scores = {}
+        stored = db.fetch_documents(conn, chosen_ids)
+        docs = []
+        for rank, doc_id in enumerate(chosen_ids, 1):
+            dense_doc = dense_by_id[doc_id]
+            kw = keyword_by_id.get(doc_id)
+            docs.append(
+                {
+                    "rank": rank,
+                    "dataset_doc_uuid": doc_id,
+                    **stored[doc_id],
+                    "similarity": dense_doc["similarity"],
+                    "dense_rank": dense_doc["dense_rank"],
+                    "keyword_rank": kw["keyword_rank"] if kw else None,
+                    "keyword_score": kw["keyword_score"] if kw else None,
+                    "fused_score": fused_scores.get(doc_id),
+                }
+            )
         log_to_span(
             span,
-            input={"table": settings.TABLE_NAME, "top_k": top_k, "metric": "cosine"},
+            input={
+                "table": settings.TABLE_NAME,
+                "top_k": top_k,
+                "search_mode": search_mode,
+                "rrf_k": rrf_k,
+                "candidate_depth": depth,
+            },
             output=[source_summary(d) for d in docs],
         )
-        return docs
+        return docs, rankings
 
 
 def format_documents(docs: list[dict]) -> str:
@@ -183,16 +250,26 @@ def generate_answer(client: Any, question: str, docs: list[dict]) -> str:
 
 
 def answer_question(
-    question: str, conn: Any, client: Any, top_k: int | None = None
+    question: str,
+    conn: Any,
+    client: Any,
+    top_k: int | None = None,
+    search_mode: str | None = None,
+    rrf_k: int | None = None,
 ) -> dict:
     """Retrieve documents for ``question`` and answer it from them.
 
     Returns the answer and the ranked documents (without their full text).
     """
     top_k = top_k or settings.TOP_K
+    search_mode = search_mode or settings.SEARCH_MODE
+    rrf_k = rrf_k or settings.RRF_K
+    depth = settings.CANDIDATE_DEPTH
     with traced_span("rag_question", span_type="task") as span:
         query_embedding = embed_question(client, question)
-        docs = retrieve(conn, query_embedding, top_k)
+        docs, rankings = retrieve(
+            conn, question, query_embedding, top_k, search_mode, rrf_k, depth
+        )
         raw_answer = generate_answer(client, question, docs)
         retrieved = [{k: v for k, v in d.items() if k != "content"} for d in docs]
         answer, used = parse_answer(raw_answer, retrieved)
@@ -210,6 +287,9 @@ def answer_question(
                 "all_retrieved": [source_summary(d) for d in docs],
                 "retrieved_document_ids": [d["dataset_doc_uuid"] for d in docs],
                 "top_k": top_k,
+                "search_mode": search_mode,
+                "rrf_k": rrf_k,
+                "candidate_depth": depth,
                 "embedding_model": settings.EMBEDDING_MODEL,
                 "dimensions": settings.EMBEDDING_DIMENSIONS,
                 "generation_model": settings.GENERATION_MODEL,
@@ -219,6 +299,7 @@ def answer_question(
     return {
         "question": question,
         "query_embedding": query_embedding,
+        "rankings": rankings,
         "answer": answer,
         "raw_model_output": raw_answer,
         "answer_with_sources": answer_with_sources,
@@ -229,6 +310,9 @@ def answer_question(
             "dimensions": settings.EMBEDDING_DIMENSIONS,
             "generation_model": settings.GENERATION_MODEL,
             "top_k": top_k,
+            "search_mode": search_mode,
+            "rrf_k": rrf_k,
+            "candidate_depth": depth,
             "table": settings.TABLE_NAME,
         },
     }

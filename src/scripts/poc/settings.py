@@ -25,7 +25,15 @@ EMBEDDING_DIMENSIONS = int(os.getenv("POC_EMBEDDING_DIMENSIONS", "1536"))
 # Maximum tokens the embedding model accepts for one input.
 EMBEDDING_MAX_INPUT_TOKENS = 8191
 GENERATION_MODEL = os.getenv("POC_GENERATION_MODEL", "gpt-5.4")
-TOP_K = int(os.getenv("POC_TOP_K", "5"))
+TOP_K = int(os.getenv("POC_TOP_K", "10"))
+# "hybrid" merges the embedding search with a keyword (BM25) search using
+# Reciprocal Rank Fusion. "dense" uses the embedding search alone.
+SEARCH_MODE = os.getenv("POC_SEARCH_MODE", "hybrid")
+# Constant in the fusion score 1 / (RRF_K + rank). Smaller values make a top
+# rank in either search count for more.
+RRF_K = int(os.getenv("POC_RRF_K", "60"))
+# How many documents of each search take part in the fusion.
+CANDIDATE_DEPTH = int(os.getenv("POC_CANDIDATE_DEPTH", "50"))
 
 # The POC folder by default. Set SOURCES_DIR to use another folder.
 SOURCES_DIR = os.getenv("SOURCES_DIR", "generated_data/sources_poc")
@@ -39,6 +47,9 @@ def _default_table_name() -> str:
 
 
 TABLE_NAME = os.getenv("POC_TABLE_NAME", _default_table_name())
+
+if SEARCH_MODE not in ("dense", "hybrid"):
+    raise SystemExit(f"POC_SEARCH_MODE must be 'dense' or 'hybrid', not '{SEARCH_MODE}'.")
 
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", TABLE_NAME):
     raise SystemExit(
