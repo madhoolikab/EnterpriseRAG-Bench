@@ -184,6 +184,7 @@ def main() -> None:
     os.makedirs(run_dir, exist_ok=True)
 
     conn = db.connect()
+    rag.check_corpus_size(conn)
     client = settings.get_openai_client()
     print(
         f"Run {run_id}: {len(questions)} questions, table {settings.TABLE_NAME}, "

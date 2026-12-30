@@ -143,12 +143,26 @@ def embed_question(client: Any, question: str) -> list[float]:
         return list(response.data[0].embedding)
 
 
+def check_corpus_size(conn: Any) -> None:
+    """Stop if the table is too big for the POC search, which ranks every document."""
+    count = db.count_rows(conn)
+    if count > settings.MAX_DOCUMENTS:
+        raise SystemExit(
+            f"The table has {count:,} documents, more than the POC limit of "
+            f"{settings.MAX_DOCUMENTS:,}. This search scores every document for every "
+            "question and keeps the keyword index in memory, so it is built for the "
+            "POC only. The full corpus needs an indexed dense search and a "
+            "database-side keyword search first (set POC_MAX_DOCUMENTS to override)."
+        )
+
+
 def rank_all(conn: Any, question: str, query_embedding: list[float]) -> dict:
     """Rank every stored document for the question, by embedding and by keywords.
 
     ``dense`` lists all documents by cosine similarity. ``keyword`` lists the
     documents that share at least one word with the question, by BM25 score.
     """
+    check_corpus_size(conn)
     dense = [
         dict(d, dense_rank=i)
         for i, d in enumerate(db.all_scores(conn, query_embedding), 1)

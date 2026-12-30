@@ -32,6 +32,10 @@ SEARCH_MODE = os.getenv("POC_SEARCH_MODE", "hybrid")
 # Constant in the fusion score 1 / (RRF_K + rank). Smaller values make a top
 # rank in either search count for more.
 RRF_K = int(os.getenv("POC_RRF_K", "60"))
+# The POC search ranks every document on every question, and keeps the keyword
+# index in memory. That is only practical for a small table, so runs stop above
+# this many documents. The full corpus needs the scalable version of the search.
+MAX_DOCUMENTS = int(os.getenv("POC_MAX_DOCUMENTS", "10000"))
 # How many documents of each search take part in the fusion.
 CANDIDATE_DEPTH = int(os.getenv("POC_CANDIDATE_DEPTH", "50"))
 
