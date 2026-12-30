@@ -49,7 +49,7 @@ from src.utils.eval_utils import (
     sort_question_results,
     strip_answer_citations,
     update_gold_answer,
-    validate_single_fact,
+    check_fact,
 )
 from src.llm import Message, get_llm
 from src.llm.tracing import init_tracing, log_to_span, traced_span
@@ -358,6 +358,7 @@ def score_answer(
     )
 
     completeness_pct = 0.0
+    fact_results: list[dict | None] = []
     answer_correct = False
     correctness_reasoning = ""
 
@@ -370,7 +371,7 @@ def score_answer(
             fact_futures = [
                 executor.submit(
                     contextvars.copy_context().run,
-                    validate_single_fact,
+                    check_fact,
                     answer_text,
                     statement,
                 )
@@ -386,16 +387,30 @@ def score_answer(
                     answer_text,
                 )
 
-            # Collect fact results
+            # Collect fact results, keeping each fact's own verdict
             if answer_facts:
                 validated_count = 0
                 fact_failed = False
+                fact_results = [None] * len(answer_facts)
+                index_of = {f: i for i, f in enumerate(fact_futures)}
                 for future in as_completed(fact_futures):
+                    i = index_of[future]
                     try:
-                        if future.result():
+                        supported, judge_response = future.result()
+                        fact_results[i] = {
+                            "fact": answer_facts[i],
+                            "supported": bool(supported),
+                            "judge_response": judge_response,
+                        }
+                        if supported:
                             validated_count += 1
-                    except Exception:
+                    except Exception as exc:
                         fact_failed = True
+                        fact_results[i] = {
+                            "fact": answer_facts[i],
+                            "supported": None,
+                            "judge_response": f"error: {exc}",
+                        }
 
                 if not fact_failed:
                     validated_count = min(validated_count, len(answer_facts))
@@ -424,6 +439,7 @@ def score_answer(
         "answer_correct": answer_correct,
         "correctness_reasoning": correctness_reasoning,
         "completeness_pct": round(completeness_pct, 2),
+        "fact_results": fact_results,
         "document_recall_pct": (
             round(document_recall_pct, 2) if document_recall_pct is not None else None
         ),

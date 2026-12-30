@@ -102,6 +102,29 @@ def search(
     ]
 
 
+def fetch_documents(conn: psycopg.Connection, doc_ids: list[str]) -> dict[str, dict]:
+    """Source, path, title and full text of the given documents, by document ID."""
+    if not doc_ids:
+        return {}
+    rows = conn.execute(
+        sql.SQL(
+            "SELECT dataset_doc_uuid, chunk_index, source, path, title, content "
+            "FROM {table} WHERE chunk_index = 0 AND dataset_doc_uuid = ANY(%s)"
+        ).format(table=table()),
+        (doc_ids,),
+    ).fetchall()
+    return {
+        r[0]: {
+            "chunk_index": r[1],
+            "source": r[2],
+            "path": r[3],
+            "title": r[4],
+            "content": r[5],
+        }
+        for r in rows
+    }
+
+
 def all_scores(conn: psycopg.Connection, query_embedding: list[float]) -> list[dict]:
     """Cosine similarity of the question to every stored document, best first."""
     vec = np.array(query_embedding, dtype=np.float32)

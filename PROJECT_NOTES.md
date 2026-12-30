@@ -8,7 +8,7 @@ Every change goes to git through a new branch and a pull request against `main` 
 
 ## Goal
 
-We are building an end to end RAG pipeline on this dataset. The pipeline embeds whole documents with OpenAI `text-embedding-3-large` (1,536 numbers), stores them in Postgres with pgvector, retrieves the top 5 documents by exact cosine similarity, and answers questions with an OpenAI chat model (`gpt-5.4`) from only those documents. The answers are scored with the repo's Anthropic judge, and every question is traced in Braintrust. We test it on the POC subset first, and we run it on the full corpus only after the pipeline works. The full plan is in `POC_PIPELINE_PLAN.md`.
+We are building an end to end RAG pipeline on this dataset. The pipeline embeds whole documents with OpenAI `text-embedding-3-large` (1,536 numbers), stores them in Postgres with pgvector, retrieves the top 10 documents with hybrid search (exact cosine similarity merged with a BM25 keyword search by Reciprocal Rank Fusion), and answers questions with an OpenAI chat model (`gpt-5.4`) from only those documents. The answers are scored with the repo's Anthropic judge, and every question is traced in Braintrust. We test it on the POC subset first, and we run it on the full corpus only after the pipeline works. The full plan is in `POC_PIPELINE_PLAN.md`.
 
 ## Python environment
 
@@ -81,7 +81,7 @@ To submit to the leaderboard, email joachim@onyx.app. Open source systems must i
 
 ## Decisions made
 
-The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search and the top 5 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The error analysis UI is a local FastAPI server with one HTML page.
+The vector database is Postgres with pgvector, using 1,536 number embeddings, exact cosine search merged with BM25 keyword search (Reciprocal Rank Fusion) and the top 10 documents. Documents are embedded whole, with no chunking. Approximate indexes and error handling are postponed. Tracing uses Braintrust, and the answer judge uses Anthropic. The error analysis UI is a local FastAPI server with one HTML page.
 
 ## Current status
 
@@ -142,7 +142,9 @@ python -m src.scripts.poc.index_poc
 python -m src.scripts.poc.run_poc_eval
 ```
 
-Each run writes a folder under `poc_runs/` with the answers, the ranked documents, the settings and the retrieval metrics. Answer correctness is scored afterwards with the repo's judge, using the command in the header of `src/scripts/poc/run_poc_eval.py`.
+Each run writes a folder under `poc_runs/` with the answers, the ranked documents, the settings and the retrieval metrics. Answer correctness is scored afterwards with the repo's judge, using the command in the header of `src/scripts/poc/run_poc_eval.py`. The judge saves each answer fact's own verdict and the judge's reply under `fact_results` in `judge_results.json`. The UI does not show them yet.
+
+Search settings are `POC_SEARCH_MODE` (`hybrid` or `dense`), `POC_TOP_K` (10), `POC_RRF_K` (60) and `POC_CANDIDATE_DEPTH` (50). The flags `--search-mode`, `--top-k` and `--rrf-k` on `run_poc_eval` override them for one run, so the baseline is `--search-mode dense --top-k 5`. The keyword index is built in memory from the table at start, and the search scores every document for every question, which suits the POC and not the full corpus. Runs stop with a message when the table has more than `POC_MAX_DOCUMENTS` documents (10,000 by default). Every retrieved document records its `dense_rank`, `keyword_rank` and `fused_score`. Each run also saves `all_scores.json` (cosine similarity) and `all_keyword_scores.json` (BM25 score) for every document, so other fusion settings can be replayed offline without new model calls.
 
 ## Error analysis UI
 

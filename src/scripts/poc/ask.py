@@ -22,12 +22,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ask a question.")
     parser.add_argument("question")
     parser.add_argument("--top-k", type=int, default=None)
+    parser.add_argument("--search-mode", choices=["dense", "hybrid"], default=None)
     args = parser.parse_args()
 
     settings.setup_tracing()
     conn = db.connect()
     client = settings.get_openai_client()
-    result = rag.answer_question(args.question, conn, client, top_k=args.top_k)
+    result = rag.answer_question(
+        args.question,
+        conn,
+        client,
+        top_k=args.top_k,
+        search_mode=args.search_mode,
+    )
     print()
     print(result["answer_with_sources"])
     flush_traces()
