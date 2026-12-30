@@ -85,22 +85,83 @@ The vector database is Postgres with pgvector, using 1,536 number embeddings, ex
 
 ## Current status
 
-Phases 1 to 5 of `POC_PIPELINE_PLAN.md` are done in code. Postgres runs in Docker and holds all 5,075 POC documents in the table `docs_openai3large_1536_whole`. Three smoke runs with 3 questions each (Dec 20) all had a retrieval recall of 1.0.
+Status as of 2026-12-30. All pull requests so far are merged, and the latest is pull request 11. The code for the POC pipeline, the error analysis UI, hybrid search, the judge tracing and the cost script is all on `main`. Postgres runs in Docker (`docker compose up -d`, port 5433) and holds all 5,075 POC documents in the table `docs_openai3large_1536_whole`. Docker was not running when the last session ended, so start it before the next run.
 
-The first larger run, `poc_runs/20261222-111403-ten`, used 10 Basic questions. Retrieval recall and hit rate were 0.70 and the mean reciprocal rank was 0.625, so 3 of the 10 questions missed their expected document. The judge gave 70% correctness and 61% completeness, with 4.3 extra invalid documents per question. The run folders in `poc_runs/` stay on this machine and are ignored by git.
+The answer judge uses Claude Haiku 5.5 with thinking off when `LLM_PROVIDER=anthropic` (set `JUDGE_MODEL_NAME` to use another model, also with thinking off). On the 10 question run it gave the same verdicts as Sonnet 4.6 and the same completeness (61%), with 924 output tokens for 41 calls. Haiku 5.5 thinks by default when no thinking setting is sent, so the code sends `thinking: disabled` for it. The document consensus step still uses `LLM_MODEL_NAME`, and we do not run it. All judge runs below used `--no-correction`.
 
-The judge needed one small fix in `src/llm/anthropic_llm.py`: it no longer forces `temperature = 1` when extended thinking is on.
+```bash
+LLM_PROVIDER=anthropic .venv/bin/python -m src.scripts.answer_evaluation.metrics_based_eval \
+    --answers-file poc_runs/<run id>/answers.jsonl --questions-file questions_poc.jsonl \
+    --results-file poc_runs/<run id>/judge_results.json \
+    --updated-questions-file poc_runs/<run id>/questions_updated.jsonl --no-correction
+```
 
-The correctness and fact check judges now use Claude Haiku 5.5 with thinking off when `LLM_PROVIDER=anthropic` (set `JUDGE_MODEL_NAME` to use another model, also with thinking off). On the 10 question run it gave the same verdicts as Sonnet and the same completeness (61%), with 924 output tokens for 41 calls instead of thousands. Haiku 5.5 thinks by default when no thinking setting is sent, so the code sends `thinking: disabled` for it. The document consensus step still uses `LLM_MODEL_NAME`.
+The Anthropic and Braintrust keys in `.env` expired once during the last session. If a run fails with a 401 error, renew the key.
 
-The error analysis UI (Phase 6) is built. It reads the run folders in `poc_runs/`, shows each question with its answer, expected documents and retrieved documents, and saves notes per run. It also shows the run metrics (from `metrics.json` and `judge_results.json`) in a bar at the top, and the judge verdict, reasoning and scores for each question. A run that has not been judged shows only the retrieval metrics.
+## Results so far
+
+Both runs use the 50 POC questions and the same judge. The run folders are in `poc_runs/` on the owner's machine and are not in git.
+
+| Measure | Baseline `20261224-181746-baseline50` (dense, top 5) | Hybrid `20261227-231938-hybrid10` (top 10) |
+|---|---|---|
+| Hit rate (46 questions with expected documents) | 78% | 96% |
+| Mean recall | 0.71 | 0.92 |
+| Mean reciprocal rank | 0.71 | 0.89 |
+| Correctness | 66% | 84% |
+| Completeness | 67.1% | 78.6% |
+| Combined score | 60.2 | 70.9 |
+| Extra (non required) documents per question | 3.98 | 8.63 |
+| gpt-5.4 cost for the run | $0.91 | $1.85 |
+
+By question type, the number of correct answers went from 14 to 17 of 17 for Basic, 5 to 8 of 12 for Semantic, 3 to 4 of 4 for Intra document, 2 to 3 of 3 for Constrained, 1 to 2 of 4 for Project related. Completeness (1 of 2), Conflicting info (1 of 2), Miscellaneous (2 of 2) and Info Not Found (4 of 4) did not change.
+
+The 8 answers still judged wrong in the hybrid run are qst_0187 and qst_0298 (semantic, no expected document in the top 10), qst_0189 (semantic, got worse than the baseline although its documents were retrieved both times), qst_0224 (semantic, documents retrieved, completeness 50%), qst_0362 (project related, 7 of 9 documents), qst_0368 (project related, both documents retrieved, the judge was strict), qst_0430 (conflicting info, 1 of 2 documents) and qst_0447 (completeness, 5 of 6 documents).
+
+The leaderboard score called Overall Score is the average of correctness (0 or 1) times completeness for each question. This is the same as our combined score. The first place system (codos.ai) has 98.36 overall, 99.2 correctness, 98.54 completeness, 98.12 recall and 0.87 extra documents. The tenth place system has 90.91, 92.4, 94.37, 93.13 and 0.24. The last place (29th) has 70.31. Our 70.89 would sit between 28th (71.9) and 29th. This is only a rough comparison, because the leaderboard uses all 500 questions and our 50 include no High Level questions.
+
+## Findings so far
+
+1. **Document counts.** Of the 470 benchmark questions that have expected documents, 377 need 1 document, 42 need 2, 25 need 3 to 5, and 26 need 6 or more (up to 10). Wording of the question does not reliably tell how many are needed, so a fixed top 10 is the practical choice.
+2. **Semantic questions** are paraphrased on purpose, so they have longer text and fewer shared words with the answer document. Dense search put the expected document outside the top 5 for 6 of 12 of them. Causes seen: very paraphrased wording, one vector per long document blurring the detail, and Slack threads or lookalike emails taking the top places. A keyword search did well on the same questions.
+3. **Keyword search alone** found an expected document for 93.5% of the 46 questions at top 5, against 78% for dense. Hybrid at top 10 reached 96%.
+4. **Fusion risk.** Rank fusion can push down a document that one search ranks very high. In one test, a document ranked 2nd by dense search landed 6th. A smaller fusion constant (for example 10 instead of 60) makes a top rank in either list count for more. This has not been measured yet.
+5. **Source types.** Jira and Linear documents were found most often. Confluence did worst for its size, with 8 of 22 documents at rank 1. Both Fireflies documents ranked beyond 100 by dense search.
+6. **Judge.** The judge sees only the gold answer, so it can call accurate extra detail unsupported (qst_0368 is an example, where the extra detail was in the retrieved Jira ticket). It was not strict about a correct short answer when only part of the expected documents were retrieved (qst_0438, where the summary document held the answer).
+7. **Extra documents.** The count of 8.63 per question is too high, because we skip the consensus step that marks non required documents as valid. The real gap to the leaderboard is smaller, but still large. The cause is that we send 10 documents and need about 1 to 2.
+8. **Abstain rate.** The `abstained` metric in `metrics.json` only looks for the exact phrase "not in the provided documents", so it counted two reworded refusals as misses (3 of 4 became 2 of 4). The judge marked all 4 Info Not Found answers correct in both runs.
+9. **Cost.** gpt-5.4 costs $2.50 per million input tokens, $0.25 cached and $15 output, and `text-embedding-3-large` costs $0.13 (OpenAI model pages, checked 2026-12-28). The cost doubled in the hybrid run because top 10 sends twice the document text, about 1,400 tokens per document. Judge calls with Haiku 5.5 cost $0.10 input and $0.50 output per million tokens, about 6 cents for all 569 judge calls so far.
+10. **Keyword libraries.** The BM25 code in `src/scripts/poc/keyword.py` is our own. On the 46 questions it matched `rank_bm25` and `bm25s` within one question. `bm25s` is the fastest, and `rank_bm25` is the slowest. None of the in-process libraries suits the full corpus.
+
+## Open decisions
+
+1. **Keyword search for the full corpus.** The in-memory BM25 works for the POC only. Options found:
+   - A BM25 extension inside Postgres: `pg_textsearch` (TigerData, version 1.0 from March 2026, Postgres license, has a hybrid search example with pgvector, reportedly must be loaded at server start so it needs a custom image, and its Postgres 17 support is not checked), or `pg_search` (ParadeDB, built on Tantivy, more mature, reportedly AGPL license). The built in `ts_rank` is not real BM25.
+   - A search engine next to Postgres, such as Elasticsearch or OpenSearch, which have BM25, vector search and rank fusion built in, but add a second system to keep in sync.
+   - A vector database with sparse vectors, such as Qdrant. The benchmark's own reference code uses Qdrant.
+   - The recommendation was a Postgres BM25 extension, behind one function that returns a ranked list so the backend can change. Keep the rank fusion in our own code. Keep the in-memory version as a reference for tests, and check that the Postgres version gives the same hit rate on the 46 questions. Not decided yet.
+2. **Link judge traces to answer traces in Braintrust.** Plan: `run_poc_eval` saves each question's trace reference in `retrieval.jsonl`, the judge starts its `judge_question` span under that trace and records the run id in the metadata. Then the cost script can include the judge cost for each run. It touches `run_poc_eval.py` and `metrics_based_eval.py`. Pull request 10 is merged now, so this can be its own pull request. Not started.
+3. **Abstain metric.** Loosen the phrase match, or use the judge verdict for Info Not Found questions. Not decided.
+4. **What to try next to improve correctness and cut extra documents.** See the next steps. The order is a recommendation, not a decision.
+5. **Show the per fact judge verdicts in the UI.** The verdicts are saved in `judge_results.json` as `fact_results`. The owner will ask for the UI change when wanted.
+6. **`RETRIEVAL_ACTION_ITEMS.md`** is an older action list that is untracked and out of date, because it was written before hybrid search. Decide whether to update it or delete it. It is not in git.
 
 ## Next steps
 
-1. Look at why 3 of the 10 questions missed their expected document.
-2. Run all 50 questions with `run_poc_eval`, then score them with the judge.
-3. Consider logging the similarity of missed expected documents during the run.
-4. Confirm the open item in the plan, which is the generation model name.
+1. Replay other fusion settings offline on the saved ranks (`all_scores.json` and `all_keyword_scores.json` in the hybrid run folder), with no model calls and no cost. Try a smaller fusion constant, a higher weight for dense search, and guaranteed slots for the top results of each search.
+2. Read the 8 wrong answers listed above, and the qst_0189 regression, and sort each into retrieval, generation or judge strictness.
+3. Add a reranker over the top 20 to 30 documents, to bring the extra documents down and lower the answer cost. Its own cost is not priced yet.
+4. Fix the abstain metric (decision 3) and link the judge traces (decision 2).
+5. Plan the full corpus run. It needs the keyword backend (decision 1), an index for the dense search instead of the exact scan, and logging of only the top few hundred ranks per question instead of every document (the saved score files would be many gigabytes at 512,000 documents). Runs stop on a table of more than 10,000 documents (`POC_MAX_DOCUMENTS`) until this is done.
+6. Try section level embeddings (chunking) only if long documents are still missed after the steps above. A quick probe suggested a section can beat the whole document for 5 of 6 semantic misses, but it was one sided. A real test needs the whole POC corpus chunked, about $1 in embeddings.
+7. Not planned: a score cutoff (the analysis found no safe threshold), a metadata boost (project related questions already find their documents), repeating the judge three times, and the document consensus scoring.
+
+## Working agreements
+
+1. Every change goes through a new branch and a pull request. Do not stack a branch on another open pull request.
+2. Before any paid run, show the estimated cost. After it, show the actual cost. Use `python -m src.scripts.poc.run_cost`, which reads Braintrust's own cost figure. Compare runs by passing their run ids, or estimate a planned run with `--estimate --questions 50 --top-k 10 --reference-run <run id>`. The estimate was 3% under the actual cost in a test.
+3. Do not use the Batch API for POC runs. When a full run of the 500 questions is planned, remind the owner that batching gives 50% off.
+4. Keep answers short. Check prices and facts instead of assuming them.
+5. Run folders in `poc_runs/` stay on the machine and are not committed.
 
 ## Running the POC pipeline
 
@@ -145,6 +206,12 @@ python -m src.scripts.poc.run_poc_eval
 Each run writes a folder under `poc_runs/` with the answers, the ranked documents, the settings and the retrieval metrics. Answer correctness is scored afterwards with the repo's judge, using the command in the header of `src/scripts/poc/run_poc_eval.py`. The judge saves each answer fact's own verdict and the judge's reply under `fact_results` in `judge_results.json`. The UI does not show them yet.
 
 Search settings are `POC_SEARCH_MODE` (`hybrid` or `dense`), `POC_TOP_K` (10), `POC_RRF_K` (60) and `POC_CANDIDATE_DEPTH` (50). The flags `--search-mode`, `--top-k` and `--rrf-k` on `run_poc_eval` override them for one run, so the baseline is `--search-mode dense --top-k 5`. The keyword index is built in memory from the table at start, and the search scores every document for every question, which suits the POC and not the full corpus. Runs stop with a message when the table has more than `POC_MAX_DOCUMENTS` documents (10,000 by default). Every retrieved document records its `dense_rank`, `keyword_rank` and `fused_score`. Each run also saves `all_scores.json` (cosine similarity) and `all_keyword_scores.json` (BM25 score) for every document, so other fusion settings can be replayed offline without new model calls.
+
+Show what runs cost, side by side, from the numbers Braintrust recorded.
+
+```bash
+.venv/bin/python -m src.scripts.poc.run_cost 20261224-181746-baseline50 20261227-231938-hybrid10
+```
 
 ## Error analysis UI
 
